@@ -70,5 +70,16 @@ class Settings(BaseSettings):
     flow_journal_daily_limit: int = 3         # D：每日念头限额
     persona_proposals_enabled: bool = True    # E：人格经验提案
 
+    # v2 方案（learn-claude-code 模式）：R-1 流水线钩子 / R-2 权限三闸 / M-2 预算压缩
+    pipeline_hooks_disabled: str = ""         # R-1：逗号分隔的钩子名禁用清单
+    tool_permission_enabled: bool = True      # R-2：工具执行前三闸
+    context_budget_enabled: bool = True       # M-2：上下文预算裁剪（超预算按层压缩）
+    context_budget_chars: int = 6000          # M-2：系统提示软上限（字符数）
+    subagent_enabled: bool = True             # S-1：子代理系统开关
+    subagent_max_rounds: int = 3              # S-1：子代理工具循环上限
+    subagent_learning_enabled: bool = True    # S-1：学习双源查询走 learning 子代理
+    goal_loop_enabled: bool = True            # S-3：目标循环（24h 空转检测）
+    cron_enabled: bool = True                 # S-2：定时提醒（cron tick）
+
 
 settings = Settings()

@@ -41,13 +41,14 @@ class TestSeparation(SepCase):
 
     def test_user_emotion_does_not_overwrite_self(self):
         """用户情绪只写入感知字段，valance/arousal 始终是自身动力学的结果。"""
+        self.emotion.state()   # 确保行存在（state() 惰性建行）
         self.db.conn().execute(
             "UPDATE emotion_state SET valence=0.5, arousal=0.4 WHERE id=1")
         self.db.conn().commit()
         self.emotion.perceive("我难过死了")
         s = self.emotion.state()
         # 自身从 0.5 只小幅移动（动力学限幅 ≤0.12），绝不会跳到用户的 −0.6
-        self.assertGreater(s["valence"], 0.38)
+        self.assertGreaterEqual(s["valence"], 0.38)
         self.assertLess(s["user_perceived_valence"], -0.3)
 
 

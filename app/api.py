@@ -26,6 +26,7 @@ from app.identity.beliefs import (confirm as belief_confirm, list_beliefs,
                                   propose as belief_propose,
                                   rollback as belief_rollback)
 from app.llm.client import DeepSeekClient, LLMError
+from app.llm import pipeline
 from app.logging_setup import get_logger, log_event
 from app.memory.compact import weekly_compaction
 from app.memory.recall import recall
@@ -49,6 +50,147 @@ drives = DriveSystem(db)
 emotion = EmotionSystem(db)
 ws_manager = WSManager()
 tasks_service = TaskService(process=None)  # 处理器在模块底部绑定（避免未定义引用）
+
+
+# ================= R-1 流水线内置钩子注册（模块级一次） =================
+# 后置链路不再硬编码串联：cohesion → fidelity 是 post_generate 钩子，
+# 「近期对话防重复注入」是 pre_generate 钩子（可经 settings 按名禁用）。
+
+def _hook_recent_context_inject(ctx: dict) -> None:
+    """pre_generate：把近期自己说过的话注入上下文（防自我重复）。
+    禁用方式：settings.pipeline_hooks_disabled = "recent_context_inject"。"""
+    recent = db.conn().execute(
+        "SELECT content FROM conversations WHERE role='assistant'"
+        " AND is_degraded=0 ORDER BY ts DESC LIMIT 8").fetchall()
+    clean_recent = [r["content"][:60] for r in recent
+                    if len((r["content"] or "").strip()) >= 6
+                    and (r["content"] or "").count('"') % 2 == 0
+                    and "，只是" not in (r["content"] or "")]
+    if clean_recent:
+        ctx["extra_ctx"].append("[避免重复] 你最近说过这些话，不要重复原话：\n"
+                                + "\n".join(f"- {c}" for c in clean_recent[:3]))
+
+
+def _hook_todos_board_inject(ctx: dict) -> None:
+    """pre_generate（M-1）：有待办时注入轻量清单；满 3 轮未动附提醒。"""
+    from app.service.todos import TodoBoard
+    board = TodoBoard()
+    pending = board.pending()
+    if not pending:
+        return
+    items = "；".join(t["content"][:24] for t in pending[:5])
+    ctx["extra_ctx"].append(
+        f"[待办] 未完成 {len(pending)} 件：{items}"
+        "（用 todo_write 工具更新状态）")
+    reminder = board.reminder_if_due()
+    if reminder:
+        ctx["extra_ctx"].append(f"[待办提醒] {reminder}")
+
+
+def _hook_goal_hint_extract(ctx: dict) -> None:
+    """user_prompt_submit（M-3）：从用户话里抽目标线索，≥2 次自动生成提案。"""
+    try:
+        from app.goals.extract import record_hint
+        record_hint(ctx["message"], db)
+    except Exception:
+        pass
+
+
+def _hook_goal_proposal_surface(ctx: dict) -> None:
+    """pre_generate（M-3）：有待确认的目标提案时，提示她可以自然地问一次。"""
+    try:
+        from app.goals.extract import pending_proposals
+        ps = pending_proposals(db)
+        if ps:
+            first = (ps[0]["proposed_goal"] or ps[0]["hint"])[:30]
+            ctx["extra_ctx"].append(
+                f"[目标发现] 对方最近反复提到想「{first}」。"
+                "如果话题自然相关，可以问一句是否要正式立为目标；不要强推。")
+    except Exception:
+        pass
+
+
+def _hook_alert_surface(ctx: dict) -> None:
+    """pre_generate（S-2/S-3）：定时提醒/目标空转提醒浮现进本轮上下文（读后即清）。"""
+    import json as _json
+    from app.proactive.settings import get_setting, set_setting
+    alerts: list[str] = []
+    try:
+        raw = get_setting("cron_alert", db) or ""
+        if raw:
+            for t in _json.loads(raw):
+                alerts.append(f"[定时提醒响了] 你之前答应要提醒：{t}。现在自然地提。")
+        set_setting("cron_alert", "", db)
+    except Exception:
+        pass
+    try:
+        raw = get_setting("goal_idle_alert", db) or ""
+        if raw:
+            for g in _json.loads(raw):
+                alerts.append(f"[目标] 「{g['content']}」已经 {g['idle_hours']} 小时"
+                              "没进展了。如果对方现在方便，可以推进一步；不自然就不提。")
+        set_setting("goal_idle_alert", "", db)
+    except Exception:
+        pass
+    if alerts:
+        ctx["extra_ctx"].extend(alerts)
+
+
+def _hook_cohesion(ctx: dict) -> None:
+    """post_generate：回指/过渡词/指代歧义校验（纯规则），原地修正 reply。"""
+    from app.discourse.flow import discourse
+    from app.llm.cohesion_check import cohesion_check
+    reply, issues = cohesion_check(ctx["reply"], ctx["trail"],
+                                   discourse.current_topic())
+    ctx["reply"] = reply
+    ctx["decision"]["cohesion_issues"] = issues
+
+
+async def _hook_fidelity(ctx: dict) -> None:
+    """post_generate：人格保真（规则预筛 → LLM 裁判 → 必要时重生成一次）。"""
+    if not (settings.fidelity_enabled and client.configured):
+        return
+    from app.llm.fidelity import (correction_note, emotion_consistency_check,
+                                  judge_fidelity, needs_regeneration,
+                                  rule_screen)
+    tone_issues = emotion_consistency_check(ctx["reply"], ctx["snap"])
+    if not (rule_screen(ctx["reply"], persona) or tone_issues):
+        return
+    judge = await judge_fidelity(ctx["reply"], ctx["req"].message, persona, client)
+    judge["tone_issues"] = tone_issues
+    ctx["decision"]["fidelity"] = judge
+    if needs_regeneration(judge):
+        try:
+            regen_messages = [
+                {"role": "system",
+                 "content": ctx["gen_sys_prompt"] + "\n" + correction_note(judge)},
+                *ctx["req"].history,
+                {"role": "user", "content": ctx["req"].message},
+            ]
+            new_reply = await client.chat(regen_messages,
+                                          temperature=ctx["temperature"])
+            if (new_reply or "").strip():
+                from app.discourse.flow import discourse
+                from app.llm.cohesion_check import cohesion_check
+                ctx["reply"] = new_reply.strip()
+                reply2, issues2 = cohesion_check(
+                    ctx["reply"], ctx["trail"], discourse.current_topic())
+                ctx["decision"]["cohesion_issues"] = issues2
+                ctx["decision"]["fidelity"]["regenerated"] = True
+        except Exception as exc:
+            log.warning("人格保真重生成失败，保留原回复：%s", exc)
+    log_event("fidelity", **ctx["decision"]["fidelity"],
+              msg=(f"人格保真：{ctx['decision']['fidelity'].get('score')}/5 "
+                   f"{'→ 已重生成' if ctx['decision']['fidelity'].get('regenerated') else '→ 保留'}"))
+
+
+pipeline.register("user_prompt_submit", "goal_hint_extract", _hook_goal_hint_extract)
+pipeline.register("pre_generate", "recent_context_inject", _hook_recent_context_inject)
+pipeline.register("pre_generate", "todos_board_inject", _hook_todos_board_inject)
+pipeline.register("pre_generate", "goal_proposal_surface", _hook_goal_proposal_surface)
+pipeline.register("pre_generate", "alert_surface", _hook_alert_surface)
+pipeline.register("post_generate", "cohesion", _hook_cohesion)
+pipeline.register("post_generate", "fidelity", _hook_fidelity)
 
 
 class ChatRequest(BaseModel):
@@ -124,6 +266,9 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
         emo = emotion.perceive(req.message, detected=judged_to_detect(judged))
     store.log_conversation("user", req.message, session_id=req.session_id,
                            emotion=emo["emotion_cn"], intensity=emo["intensity"] or None)
+    pipeline.trigger("user_prompt_submit",
+                     {"message": req.message, "session_id": req.session_id,
+                      "emotion": emo})
     set_setting("last_user_message_at",
                 datetime.now(TZ).isoformat(timespec="seconds"), db)
     # 驱动微调：好奇随对话逐轮升温（自主性随时间显现）
@@ -173,16 +318,14 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
                  decision["action"], decision["layer"])
     else:
         # ---------- B 分层加权上下文（ash weighted context 移植） ----------
-        # 技能清单常驻：她知道自己会什么，也随时可以调用
+        # 技能名录常驻（R-3 渐进披露：只注入名称+一句话；详情按需调 list_skills 工具）
         sys_skill_list = ""
         try:
-            from app.skills.loader import list_skills as _ls
-            skills = _ls()
-            if skills:
-                sys_skill_list = "\n\n## 可用技能\n" + "\n".join(
-                    f"- 「{s['name']}」{s['description']}"
-                    f"（触发：{'/'.join(s['triggers'][:3])}）"
-                    for s in skills)
+            from app.skills.loader import compact_skill_list
+            lines = compact_skill_list()
+            if lines:
+                sys_skill_list = ("\n\n## 可用技能（名称+一句话；需要细节时调用"
+                                  " list_skills 工具）\n" + "\n".join(lines))
         except Exception:
             pass
         # ---------- A 检索优先生成（ash memory-first 移植） ----------
@@ -208,17 +351,11 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
             extra_ctx.append(f"[边界] 对「{ctx['domain']}」把握不足——如实说不知道，不要编造")
         if ctx.get("goal_top"):
             extra_ctx.append("[目标] 正在推进：" + ctx["goal_top"])
-        # 防重复：过滤碎句/失衡引号（防自我污染）
-        recent = db.conn().execute(
-            "SELECT content FROM conversations WHERE role='assistant'"
-            " AND is_degraded=0 ORDER BY ts DESC LIMIT 8").fetchall()
-        clean_recent = [r["content"][:60] for r in recent
-                        if len((r["content"] or "").strip()) >= 6
-                        and (r["content"] or "").count('"') % 2 == 0
-                        and "，只是" not in (r["content"] or "")]
-        if clean_recent:
-            extra_ctx.append("[避免重复] 你最近说过这些话，不要重复原话：\n"
-                             + "\n".join(f"- {c}" for c in clean_recent[:3]))
+        # pre_generate 钩子：内置 recent_context_inject（近期对话防重复注入）
+        # 在此组装，可经 settings.pipeline_hooks_disabled 按名禁用
+        pipeline.trigger("pre_generate",
+                         {"extra_ctx": extra_ctx, "req": req,
+                          "decision": decision, "snap": snap, "emo": emo})
         # 情绪调制：对方情绪强度≥60 时，输出层叠加感知与语气策略
         if emo["emotion"] and (emo["intensity"] or 0) >= 60:
             extra = (f"[当前感知] 对方情绪：{emo['emotion_cn']}"
@@ -266,7 +403,16 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
 
         if tools:
             def _execute_sync(name, args):
-                return dispatch_tool(name, args)
+                block = pipeline.trigger("pre_tool_use",
+                                         {"tool": name, "args": args})
+                if any(r for _, r in block):
+                    reason = next(r for _, r in block if r)
+                    return f"（工具被流水线拦截：{reason}）"
+                result = dispatch_tool(name, args, db)
+                pipeline.trigger("post_tool_use",
+                                 {"tool": name, "args": args,
+                                  "result": (result or "")[:200]})
+                return result
 
             async def execute(name, args):
                 loop = asyncio.get_running_loop()
@@ -312,41 +458,13 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
 
     is_degraded = 1 if decision.get("is_degraded") else 0
     if not is_degraded:
-        # R24 生成后校验：回指/过渡词/指代歧义（纯规则）
-        from app.llm.cohesion_check import cohesion_check
-        reply, issues = cohesion_check(reply, trail, discourse.current_topic())
-        decision["cohesion_issues"] = issues
-        # C 人格保真：规则预筛（含情绪表达一致性）→ LLM 裁判 → 必要时重生成一次
-        if settings.fidelity_enabled and client.configured:
-            from app.llm.fidelity import (correction_note, emotion_consistency_check,
-                                          judge_fidelity, needs_regeneration,
-                                          rule_screen)
-            tone_issues = emotion_consistency_check(reply, snap)
-            if rule_screen(reply, persona) or tone_issues:
-                judge = await judge_fidelity(reply, req.message, persona, client)
-                judge["tone_issues"] = tone_issues
-                decision["fidelity"] = judge
-                if needs_regeneration(judge):
-                    try:
-                        regen_messages = [
-                            {"role": "system",
-                             "content": gen_sys_prompt + "\n" + correction_note(judge)},
-                            *req.history,
-                            {"role": "user", "content": req.message},
-                        ]
-                        new_reply = await client.chat(regen_messages,
-                                                      temperature=temperature)
-                        if (new_reply or "").strip():
-                            reply = new_reply.strip()
-                            reply, issues2 = cohesion_check(
-                                reply, trail, discourse.current_topic())
-                            decision["cohesion_issues"] = issues2
-                            decision["fidelity"]["regenerated"] = True
-                    except Exception as exc:
-                        log.warning("人格保真重生成失败，保留原回复：%s", exc)
-                log_event("fidelity", **decision["fidelity"],
-                          msg=(f"人格保真：{decision['fidelity'].get('score')}/5 "
-                               f"{'→ 已重生成' if decision['fidelity'].get('regenerated') else '→ 保留'}"))
+        # R-1 后置链路已钩子化：cohesion → fidelity（人格保真）逐个执行，
+        # 钩子可经 settings 禁用、逐次留痕（hook 事件）
+        pg_ctx = {"reply": reply, "decision": decision, "trail": trail,
+                  "req": req, "snap": snap, "gen_sys_prompt": gen_sys_prompt,
+                  "temperature": temperature}
+        await pipeline.trigger_async("post_generate", pg_ctx)
+        reply = pg_ctx["reply"]
     store.log_conversation("assistant", reply, session_id=req.session_id,
                            is_degraded=is_degraded)
     # B 滚动摘要：每 N 轮压缩一次旧对话（best-effort，失败不阻塞主链路）
@@ -386,6 +504,9 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
     )
     log.info("chat 完成 | 回复 %d 字 | is_degraded=%s",
              len(reply or ""), is_degraded)
+    pipeline.trigger("stop",
+                     {"decision": decision, "reply": reply,
+                      "session_id": req.session_id})
     return reply, decision
 
 
@@ -601,6 +722,72 @@ def goal_list():
         "SELECT * FROM goals WHERE status='active' ORDER BY priority DESC, id DESC"
     ).fetchall()
     return {"goals": [dict(r) for r in rows]}
+
+
+class GoalProgressRequest(BaseModel):
+    progress: float = Field(..., ge=0.0, le=1.0)
+
+
+@router.post("/goals/{goal_id}/progress")
+def goal_progress(goal_id: int, req: GoalProgressRequest):
+    """S-3：推进目标 → 更新进度并重置空转计时。"""
+    cur = db.conn().execute(
+        "UPDATE goals SET progress=?, last_progress_at=? WHERE id=? AND status='active'",
+        (req.progress,
+         datetime.now(TZ).isoformat(timespec="seconds"), goal_id))
+    db.conn().commit()
+    if cur.rowcount == 0:
+        raise HTTPException(404, "目标不存在或已关闭")
+    return {"ok": True, "goal_id": goal_id, "progress": req.progress}
+
+
+@router.get("/goals/proposals")
+def goal_proposals():
+    """M-3：目标提案列表（hint/proposed/confirmed/dismissed）。"""
+    from app.goals.extract import proposals
+    return {"proposals": proposals(db)}
+
+
+@router.post("/goals/proposals/{proposal_id}/confirm")
+def goal_proposal_confirm(proposal_id: int):
+    """M-3：确认提案 → 正式落 goals 表。"""
+    from app.goals.extract import confirm
+    r = confirm(proposal_id, db)
+    if not r.get("ok"):
+        raise HTTPException(404, r.get("error"))
+    return r
+
+
+@router.post("/goals/proposals/{proposal_id}/dismiss")
+def goal_proposal_dismiss(proposal_id: int):
+    """M-3：搁置提案。"""
+    from app.goals.extract import dismiss
+    r = dismiss(proposal_id, db)
+    if not r.get("ok"):
+        raise HTTPException(404, r.get("error"))
+    return r
+
+
+class CronRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=200)
+    delay_minutes: float = Field(..., gt=0, le=60 * 24 * 7)
+
+
+@router.post("/cron")
+def cron_schedule(req: CronRequest):
+    """S-2：登记定时提醒（N 分钟后在对话里自然响起）。"""
+    from app.service.cron import schedule
+    r = schedule("remind", req.text, req.delay_minutes, db)
+    if not r.get("ok"):
+        raise HTTPException(400, r.get("error"))
+    return r
+
+
+@router.get("/cron")
+def cron_list():
+    """S-2：定时任务列表。"""
+    from app.service.cron import list_scheduled
+    return {"scheduled": list_scheduled(db)}
 
 
 # ---------- 主动对话 API（P5） ----------

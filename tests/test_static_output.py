@@ -29,7 +29,16 @@ ALLOWLIST = {
     ("app/decisions/followup.py", "recognize_state"),   # 决策状态枚举（内部标记）
     ("app/persona/inject.py", "*"),                     # 启动注入只进 LLM 上下文，非用户输出
     ("app/skills/loader.py", "dispatch_tool"),          # 工具执行错误回传给 LLM 循环
+    ("app/skills/loader.py", "_tool_list_skills"),      # list_skills 工具结果（LLM 循环回传）
+    ("app/skills/loader.py", "_tool_todo_write"),       # todo_write 工具结果（LLM 循环回传）
+    ("app/skills/loader.py", "_tool_subagent"),         # subagent 工具结果（LLM 循环回传）
+    ("app/skills/loader.py", "_tool_remind"),           # remind 工具结果（LLM 循环回传）
+    ("app/skills/loader.py", "_tool_task_update"),      # task_update 工具结果（LLM 循环回传）
     ("app/skills/knowledge.py", "knowledge_lookup"),    # 知识库检索回传（工具结果）
+    ("app/api.py", "_execute_sync"),                    # 工具执行/拦截结果回传给 LLM 循环
+    ("app/service/todos.py", "board_text"),             # 待办板文本（上下文注入/工具回传）
+    ("app/service/taskflow.py", "status_text"),         # 任务状态文本（工具回传）
+    ("app/agents/subagents.py", "run_subagent_sync"),   # 子代理同步入口（工具回传）
 }
 
 EXEMPT_SUBSTRINGS = ("LLMError", "HTTPException", "SystemExit")

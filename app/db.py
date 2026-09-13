@@ -360,6 +360,47 @@ CREATE TABLE IF NOT EXISTS personality_proposals (
   created_at TEXT NOT NULL,
   decided_at TEXT
 );
+
+-- ============ v2 方案（learn-claude-code 模式）新增表 ============
+
+CREATE TABLE IF NOT EXISTS todos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  content TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  session_id TEXT NOT NULL DEFAULT 'local',
+  created_at TEXT NOT NULL,
+  completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS task_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'started',
+  note TEXT,
+  session_id TEXT NOT NULL DEFAULT 'local',
+  started_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS goal_proposals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  hint TEXT NOT NULL,
+  occurrences INTEGER NOT NULL DEFAULT 1,
+  proposed_goal TEXT,
+  status TEXT NOT NULL DEFAULT 'hint',
+  created_at TEXT NOT NULL,
+  decided_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS scheduled_tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  payload TEXT NOT NULL DEFAULT '{}',
+  fire_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  fired_at TEXT
+);
 """
 
 

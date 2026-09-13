@@ -93,8 +93,8 @@ def detect(text: str) -> dict:
 def expression_style(perceived_v: float, perceived_intensity: float,
                      self_v: float, self_a: float) -> str:
     """表达风格枚举（结构化，非话术）：按 感知vs自身 差异规则生成。"""
-    if perceived_v < -0.4 and self_v >= -0.2:
-        return "concerned_support"   # 对方低落、自己稳定 → 关切支持，不代入
+    if perceived_v < -0.4 and self_v >= -0.3:
+        return "concerned_support"   # 对方低落、自己未明显低落 → 关切支持，不代入
     if perceived_intensity >= 60 and abs(perceived_v - self_v) < 0.3:
         return "empathic"            # 同频共情
     if self_a > 0.8:
@@ -174,16 +174,16 @@ class EmotionSystem:
         conn = self.db.conn()
         s = self.state()
         g = self._coupling_gain()
-        # 感知层：平滑记录用户情绪（只观察）
-        perceived_v = round(max(-1.0, min(1.0, 0.5 * s["user_perceived_valence"] + 0.5 * valence)), 3)
-        perceived_a = round(max(0.0, min(1.0, 0.5 * s["user_perceived_arousal"] + 0.5 * arousal)), 3)
+        # 感知层：快速跟踪用户情绪（只观察；0.7 新值 + 0.3 惯性）
+        perceived_v = round(max(-1.0, min(1.0, 0.3 * s["user_perceived_valence"] + 0.7 * valence)), 3)
+        perceived_a = round(max(0.0, min(1.0, 0.3 * s["user_perceived_arousal"] + 0.7 * arousal)), 3)
         # 自身层：动力学
         self_v = s["valence"] + ALPHA_FOLLOW * g * (perceived_v - s["valence"]) \
             + BETA_BASELINE * (BASELINE_VALENCE - s["valence"])
         self_a = s["arousal"] + ALPHA_FOLLOW * g * (perceived_a - s["arousal"]) \
             + BETA_BASELINE * (BASELINE_AROUSAL - s["arousal"])
-        self_v = self._limit_delta(s["valence"], self_v)
-        self_a = self._limit_delta(s["arousal"], self_a)
+        self_v = self._limit_delta(s["valence"], self_v, MAX_SELF_DELTA)
+        self_a = self._limit_delta(s["arousal"], self_a, MAX_SELF_DELTA)
         self_v = round(max(-1.0, min(1.0, self_v)), 3)
         self_a = round(max(0.0, min(1.0, self_a)), 3)
         # 8 维：向感知情绪靠拢（0.6 混合自带惯性；8 维是她的真实体验，

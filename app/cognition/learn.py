@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.cognition.audit import audit
 from app.cognition.network import add_edge, add_node
+from app.config import settings
 from app.db import Database, db
 from app.logging_setup import get_logger, log_event
 from app.memory.recall import jaccard
@@ -198,6 +199,15 @@ async def run_learning(topic: str, database: Database | None = None,
             except Exception as exc:
                 log.warning("自定义查询失败：%s", exc)
                 return None
+        if settings.subagent_learning_enabled and llm is not None:
+            # S-1：双源查询改由 learning 子代理在隔离上下文完成
+            from app.agents.subagents import run_subagent
+            out = await run_subagent(
+                "learning",
+                f"研究主题「{topic}」（视角 {variant}）。给出该主题的要点，"
+                "≤200 字，只输出要点本身；不确定就明说不确定。",
+                llm=llm, max_rounds=2)
+            return out or None
         return await default_query(topic, variant, llm)
 
     # ②③ 双源查询（交叉验证原料）
