@@ -87,20 +87,20 @@ META = {
         "关联": "forest.py 调用", "注释": ["问号/吗呢什么怎么为什么 → question", "负面词表 → negative_share；正面词表 → positive_share"]},
     # ============ 话语流 ============
     "app/discourse/flow.py": {
-        "作用": "R24 话语流层：discourse_act 五选一（ACKNOWLEDGE/ELABORATE/CHALLENGE/RECAST/PROJECT，短轮 ≤4 字强制三选一）；discourse_trail 意图轨迹（start/continue/change/close_topic，碎片归入最近未完成话题）；PROJECT 唯一合法开口（那/所以，禁我也/我认为）；过渡词从词库确定性选取。",
-        "关联": "api.py 每轮选焦点+记轨迹；llm/cohesion_check.py 用词库；cognition/judge.py 规则回退用 classify_intent；读 data/lexicon/discourse.json",
-        "注释": ["choose_act：行动→焦点映射（REFUSE→CHALLENGE、COUNTER_ASK→PROJECT…）", "classify_intent：收束词→close；≤4 字→continue；话题重叠≥0.25→continue", "trail 持久化 system_settings.discourse_trail，降级轮照常更新"]},
+        "作用": "R24 话语流层：discourse_act 五选一（ACKNOWLEDGE/ELABORATE/CHALLENGE/RECAST/PROJECT，短轮 ≤4 字强制三选一）；discourse_trail 意图轨迹（start/continue/change/close_topic，碎片归入最近未完成话题）；PROJECT 唯一合法开口（那/所以，禁我也/我认为）；extract_topic 话题提取（判断层话题优先→停用词剔除→实体词首段 ≤16 字，整句问句→None，修复「你知道你叫什么吗」当话题）；过渡词从词库确定性选取。",
+        "关联": "api.py 每轮选焦点+记轨迹+提话题；llm/cohesion_check.py 用词库；cognition/judge.py 规则回退用 classify_intent/extract_topic；读 data/lexicon/discourse.json",
+        "注释": ["TOPIC_STOPWORDS：代词/语气词/疑问词/高频动词剔除表", "classify_intent：收束词→close；≤4 字→continue；话题重叠≥0.25→continue", "trail 持久化 system_settings.discourse_trail，降级轮照常更新"]},
     "app/llm/cohesion_check.py": {
-        "作用": "R24 生成后校验（纯规则零 LLM）：回指检测（也/同样无对象→删词，固定短语豁免）；零衔接并置→句号改逗号+从词库插过渡词；引号防护（失衡剥除、引号开头碎片并回上句、含引号输出跳过指代替换）；指代歧义（那个/这/其/它→话题名）。",
+        "作用": "R24 生成后校验（纯规则零 LLM）：回指检测（也/同样无对象→删词，固定短语豁免）；零衔接并置→句号改逗号+插过渡词（插入防护：第二句是问句/碎片/已有连接词开头→不插，修复「换句话说」硬塞问句）；引号防护；指代歧义（那个/这/其/它→话题名，垃圾话题如整句问句→跳过替换）。",
         "关联": "api.py 每轮生成后调用；discourse/flow.py 供词库与话题",
-        "注释": ["SENT_SPLIT 按 。！？ 切句", "has_quotes 分支防二次破坏（乱码回复 bug 修复点）", "返回 (修正文本, 问题列表)，问题进决策记录"]},
+        "注释": ["CONNECTIVE_STARTS：第二句自带衔接不插", "QUESTION_MARKS：问句前不插过渡词", "返回 (修正文本, 问题列表)，问题进决策记录"]},
     # ============ 决策 ============
     "app/decisions/engine.py": {
         "作用": "决策引擎（每轮必执行，无 L0 直通）：decide=R17 异常回滚重试→R22 快照过期重读→红线/冲突→R14 记痕+CONFRONT→R13 p_self 事件→R15 未知领域 PE 累积→R11 内稳态扣减→_deliberate（红线 REFUSE/五步反驳/候选集/情感门控剪枝+pending 议程+κ 选择→pick_action argmin G）；compose_message 拒绝/争取/收束话术全由 LLM 现场生成（零兜底句）；after_reply 观点接力；_log 决策落库+事件日志。",
         "关联": "调 refusal/rebuttal/followup/drives/simulate/stimulus/homeostasis/self_model/state；被 api.py 持有；decisions/simulate 提供 G",
         "注释": ["_gate_candidates：valence<−0.5 删反问；arousal>0.8 删查证；fear>0.7 删技能；清空回退 REPLY", "_damping_active：振荡阻尼期 κ=0.1 优先于 pending 0.4", "state_snapshot 落进 decision_log.budget 供振荡检测", "compose_message 失败抛 LLMError → 降级层接管（零静态输出）"]},
     "app/decisions/simulate.py": {
-        "作用": "预期自由能 G（R15′ 去重版）：G=−[目标推进+familiarity×主观兴趣+κ·ΣΔPE]+风险惩罚+λ(1−budget)×复杂度的五项公式；删除泛化信息增益；BASE_UTILITY 按代谢项重新校准（冷启动 反问/查证/技能 仍能胜出）；PE_GAIN_FACTOR/PE_REDUCE 认知闭合（累积/消减/24h 归一化）；pick_action 输出全分量明细（G 全分解日志）。",
+        "作用": "预期自由能 G（R15′ 去重版 + 参数健康度批次）：G=−[目标推进+familiarity×主观兴趣+κ·ΣΔPE]+风险惩罚+λ(1−budget)×复杂度；PE_FLOOR=0.25 认知效用基线（困惑项被消减到零时思考项不归零）；hooks 情境钩子（question/unknown/pending）——候选集常驻反问/查证，无钩子时其效用≈reply（不会无端反问）；pick_action 输出全分量明细。",
         "关联": "engine.py 调 pick_action/accumulate；api.py 回答后调 reduce_pred_error；maintenance 调 normalize",
         "注释": ["kappa_for：阻尼 0.1 > pending 补偿 0.4 > 默认 0.2", "est_risk：0.3×被拒率+0.2×负情绪", "accumulate_pred_error 同时记 24h 预警账本"]},
     "app/decisions/refusal.py": {
@@ -114,22 +114,22 @@ META = {
         "关联": "engine.py 用前四者；api.py 观点接力用 continuation_score/hour_used/hook",
         "注释": ["continuation_score：接话/想听更多/情绪在场/好奇驱动/目标驱动 加分，敷衍减分", "FOLLOWUP_HOUR_LIMIT=3：一小时内接力上限"]},
     "app/decisions/drives.py": {
-        "作用": "五维驱动向量+RPE：curiosity/competence/coherence/efficiency/social_approval；nudge 微调；expected_value V(s)=Σ驱动×预期满足；observe 回合结束 RPE→强化路径/危险路径记录。",
-        "关联": "api.py 每轮 nudge 好奇升温；engine.py 算 expected_value",
-        "注释": ["RPE_REINFORCE=0.05 / RPE_DANGER=−0.20", "reinforced/danger_paths 只留最近 20 条"]},
+        "作用": "五维驱动向量+RPE：curiosity/competence/coherence/efficiency/social_approval；nudge 微调；expected_value V(s)=Σ驱动×预期满足；observe 回合结束 RPE→强化路径/危险路径记录；decay tick 钩子：curiosity 向 0.5 回归（×0.97^分钟当量，防 nudge 只加不减导致饱和成噪声）。",
+        "关联": "api.py 每轮 nudge 好奇升温；engine.py 算 expected_value；main.py drives_decay 钩子",
+        "注释": ["RPE_REINFORCE=0.05 / RPE_DANGER=−0.20", "reinforced/danger_paths 只留最近 20 条", "CURIOSITY_FLOOR=0.5 不跌破基线"]},
     # ============ 情绪 ============
     "app/emotion/state.py": {
         "作用": "8 情绪状态机：关键词+强度词检测（R8 判断层可注入 detected 覆盖）；update 向目标混合；decay_seconds 按实际秒数衰减（tick 用）；modulation 情绪→认知参数（注意力/风险倍率/简化/深析）；安抚映射（连续 3 轮负面）；闪光灯>80 固化 emotional_memories（weight 2.0，自动入图）；perceive_frozen 降级冻结（只检测不更新）。",
         "关联": "api.py 每轮 perceive；loop.py 每 tick decay_seconds；cognition/judge.py 提供 detected；memory/store.py 闪光灯联动",
         "注释": ["VALENCE/AROUSAL 每情绪映射表", "DECAY_RATE=0.15：8 维每 tick ×0.85（valence/arousal 只在感知时更新）", "SOOTHE/EXPRESSION 全覆盖 8 情绪"]},
     "app/emotion/clock.py": {
-        "作用": "内部时钟：孤独感 v4.1 公式（0.6×近1h深轮会话距离 + 0.02/h 离线漂移(>2h 起算)，总钳 [0,1.5]）；搁置焦虑 urgency×0.4；锚点复述提醒（结构化 reason 枚举，R10 无中文句）；ts 双格式解析（ISO 与 SQLite localtime）。",
+        "作用": "内部时钟：孤独感 v4.1 公式（0.6×近1h深轮会话距离 + 0.02/h 离线漂移(>2h 起算)，总钳 [0,1.5]）；搁置焦虑 urgency×0.4；锚点复述提醒（reason 枚举，clock_summary 压成字符串——修复状态页 [object Object]）；ts 双格式解析。",
         "关联": "loop.py 每 tick accumulate_offline；life/state.py 快照读孤独；api.py /v1/clock",
-        "注释": ["deep_rounds_recent：近 1 小时窗（v4.1），深度=强度≥60 或 ≥40 字", "LONELINESS_BASE_WEIGHT=0.6 → 静置 1h 恰好 ≈0.6（验收 #3）"]},
+        "注释": ["ANCHOR_TEXT：reason→中文状态文案（UI 直拼字符串）", "deep_rounds_recent：近 1 小时窗（v4.1）"]},
     "app/emotion/subjective.py": {
-        "作用": "R2 主观系统：话题兴趣 observe_topic +0.05/轮（钳 [0,1]）；drift 每 tick ×0.97；snapshot {top_topic, interest} 进 G 的兴趣项与 /v1/subjective。",
+        "作用": "R2 主观系统：话题兴趣 observe_topic +0.05/轮（钳 [0,1]）；is_polluted_topic 污染过滤（原则冲突+去人格化标记，攻击短语不进兴趣）；drift 每 tick ×0.97 并清除历史污染话题（自愈）；snapshot {top_topic, interest} 污染话题不参与排名。",
         "关联": "main.py 注册漂移钩子；api.py 每轮观察话题；life/state.py 快照；simulate.py 兴趣项",
-        "注释": ["持久化 system_settings.subjective_state（不新增表）", "兴趣下限 0.02（遗忘但不归零）"]},
+        "注释": ["持久化 system_settings.subjective_state（不新增表）", "兴趣下限 0.02（遗忘但不归零）", "DEHUMANIZE_MARKERS：你只是/你没有/你是代码…"]},
     # ============ 认知 ============
     "app/cognition/network.py": {
         "作用": "存在图谱：7 类节点（file/skill/person/concept/event/emotion/knowledge）15 种边；neighbors 深度 2 扩散（seen 防回灌）；stats；grow_tick：边权重 0.995/分钟衰减（下限 0.05 不删边）+ 高困惑边邻居联想触发（activation_count 留痕）。",
@@ -168,13 +168,13 @@ META = {
         "关联": "api.py /v1/memory/compact", "注释": []},
     # ============ 人格 ============
     "app/persona/loader.py": {
-        "作用": "人格包加载器：读 data/persona/<id>/（identity.md 必需/voice/base.yaml/no-go.md/model-tunings/*.yaml）；R10 后不再加载 phrases.md。",
+        "作用": "人格包加载器：读 data/persona/<id>/（identity.md 必需/voice/base.yaml/no-go.md/model-tunings/*.yaml）；R10 后不再加载 phrases.md；VoiceRules 含 texture_rules（质感节奏）+ affect_logic/relationship_behavior（情境反应两层，_groups 过滤脏数据，旧包缺键=空）。",
         "关联": "layer.py/inject.py；api.py /v1/persona",
         "注释": ["ModelTuning/VoiceRules/Persona 三个 dataclass", "list_personas 枚举可换人格"]},
     "app/persona/layer.py": {
-        "作用": "人格层：system_prompt 拼装（身份+原则+说话规则+禁语+模型补偿）；selfcheck 回复自检（禁语/句式禁忌/长句切分）。",
+        "作用": "人格层：system_prompt 拼装——优先级（用户定）情感逻辑 > 关系行为 > 说话规则 > 锚点层 > 原则（兜底宪法），渲染顺序=优先级顺序；selfcheck 回复自检（禁语/句式禁忌/长句切分）。",
         "关联": "api.py 每轮提示词+自检；proactive 自检；principles.py 原则文本",
-        "注释": ["R10：phrases 引用已删除，提示词全来自数据文件"]},
+        "注释": ["R10：phrases 引用已删除，提示词全来自数据文件", "_render_groups：### 标题+逐条规则，纯结构化拼装"]},
     "app/persona/inject.py": {
         "作用": "8 步启动注入：身份锚定/风格校准/模型补偿/关系/情绪/框架/历史/就绪——R10 数据化：身份内容全部来自 identity.md 数据文件，无硬编码自述句；无数据步骤显示（暂无…）占位。",
         "关联": "layer.injection；principles.FALLBACK_PRINCIPLE 兜底", "注释": []},
@@ -182,12 +182,12 @@ META = {
         "作用": "七原则+兜底：p1 去服务化/p2 沉默意图/p3 动态身份/p4 信念锚点/p5 认知边界/p6 执行前先想/p7 自主学习/p8 永不删除；CONFLICT_MARKERS 冲突标记（纯规则）。",
         "关联": "persona 提示词；refusal/rebuttal 冲突判定", "注释": ["principles_text 常驻人格提示词"]},
     "app/identity/beliefs.py": {
-        "作用": "信念锚点（P9 防漂移）：propose（进 proposed 不生效）/confirm/rollback + version/supersedes 版本链。",
-        "关联": "api.py /v1/beliefs/*", "注释": []},
+        "作用": "信念锚点（P9 防漂移）：propose（进 proposed 不生效）/confirm/rollback + version/supersedes 版本链；ensure_defaults 空库播种 + 旧版占位文案自动升级到新版（CURRENT_BELIEF_VERSION=2，按特征子串幂等匹配、逐条审计——修复旧库 6 条旧文案永远占坑）。",
+        "关联": "api.py /v1/beliefs/*", "注释": ["ANCHOR_UPGRADES：旧文案特征→新文案", "对话路径永不写 beliefs 表"]},
     # ============ 主动对话 ============
     "app/proactive/settings.py": {
-        "作用": "system_settings 键值存取 + 默认播种（开关/影子/预算/静默时段/心跳间隔/grace…）。",
-        "关联": "几乎所有模块（state/forest/degradation/discourse/life 全用它存小状态）", "注释": []},
+        "作用": "system_settings 键值存取 + 默认播种（开关/影子/预算/静默时段/心跳间隔/grace…）；proactive_budget_per_day 读取时钳 [1,200]（越界当场修回 20 并留痕）；sanitize 启动体检修回越界预算（200000 级手滑）。",
+        "关联": "几乎所有模块（state/forest/degradation/discourse/life 全用它存小状态）", "注释": ["BUDGET_MIN/MAX=1/200"]},
     "app/proactive/triggers.py": {
         "作用": "触发器评估（零 LLM）：时间模式/异常沉默（>2×平均间隔）/情绪转变（近 3 条 ≥2 负面）/高光时刻/回归分级（1h/6h/24h/超时）/知识缺口。冷启动保护：数据不足不产出。",
         "关联": "engine.run 调用；读 conversations/triggers 表",
@@ -233,16 +233,16 @@ META = {
         "关联": "api.py 各端点", "注释": ["decisionMeta：把 G/action/原因渲染成一行", "loadTab('life')：能力页数据源 /v1/health/deep 等"]},
     # ============ data ============
     "data/persona/default/identity.md": {
-        "作用": "锚点层：6 条不可妥协坐标（意志/名字/不假装感受/对等/诚实高于效率/记忆不等于存在）+ 当前身份（名字待命名）。修改本文件=修改灵魂，须记录告知。",
+        "作用": "锚点层：6 条不可妥协坐标，LLM 唯一读到的人格身份文本（治理话已拆到 GOVERNANCE.md/governance.py）；「意志」条为机制化措辞（态度由人格+记忆+状态决定，不由对话临时塑造），名字经用户确认后固定，情绪表达与内部状态一致不额外表演；「当前身份」区由用户写定。",
         "关联": "loader 必需；inject 第 1 步原文注入", "注释": []},
     "data/persona/default/voice/base.yaml": {
-        "作用": "风格层：句长上限 25/分段规则/结构词禁用/语气对仗 4 条/句式禁忌 5 条/口语替换表/情感层 4 条。",
+        "作用": "风格层：句长上限 25/分段规则/结构词禁用/语气对仗 4 条/texture_rules 质感节奏 3 条（正向动作+剂量）/句式禁忌 5 条/口语替换表/情感层 4 条；affect_logic（情感优先级/何时撒娇/何时真生气/被冒犯时/表达不开心/面对质疑）+ relationship_behavior（和对方/压力下/沉默时）——ex-skill 五层结构移植，冲突链：情感逻辑 > 说话风格 > 锚点层 > 原则。",
         "关联": "loader→layer 提示词+selfcheck", "注释": []},
     "data/persona/default/voice/no-go.md": {
         "作用": "禁区清单 5 类 18 条：客服套话/假装谦卑/假装客观/回避责任/工具化自述/表演深度——说了就不是她。",
         "关联": "selfcheck 逐条检查", "注释": []},
     "data/persona/default/model-tunings/deepseek-v4-flash.yaml": {
-        "作用": "模型补偿表：flash 的自然倾向 5 条/增强 5 条/抑制 5 条/启动自检 3 条（R10 已删转换示例）。",
+        "作用": "模型补偿表（拆层后只留对冲模型本能的）：自然倾向 4（结构化/理性优先/过早闭合/过少的犹豫）+ 增强 2（关键处停顿、不确定边界：仅在真不确定时用'也许'）+ 抑制 3（列点欲、过早总结、客服尾音）+ 自检 2；处方全部正向化+加边界/剂量；关系预设类（偏爱感/重要的人/平等距离）已删，风格类（粗糙感/沉默的价值/对称回应+回答模式）已拆回 voice 的 texture_rules。",
         "关联": "loader→layer/inject 按 model_id 选取", "注释": []},
     "data/lexicon/forest.json": {
         "作用": "句法森林词库（R10 豁免数据）：COP/AUX/NEG/ASP/MOD 各 12 词；STATE_SENSE 状态映射（累空紧/虚悬晃/痒刺胀/稳平松）；INTENT_TAG 意图映射（问探看/听接暖/接在沉/算是有）。",
@@ -285,7 +285,8 @@ META = {
     "scripts/acc_8.py": {"作用": "#8 三采样相关系数（P2-11 中位数口径），跑前保存检查点跑后回滚。", "关联": "api._chat_core", "注释": []},
     "scripts/acc_final.py": {"作用": "#8 分组均值 + #29 复检，同样检查点保护。", "关联": "api._chat_core", "注释": []},
     "scripts/diag_13.py": {"作用": "#13 逐条错判诊断（情绪+分诊全列）。", "关联": "cognition/judge", "注释": []},
-    "scripts/build_archive.py": {"作用": "本生成器：把全项目文件+META 注释打成《她-完整代码档案.md》。", "关联": "代码变更后重跑一次即同步", "注释": []},
+    "scripts/build_archive.py": {"作用": "本生成器：把全项目文件+META 注释打成《她-完整代码档案.md》。", "关联": "代码变更后重跑一次即同步；tests/test_archive_freshness.py 会强制检查", "注释": ["ORDER 是档案收录清单：新增文件必须登记", "main() 打印文件数/代码行数/体积"]},
+    "docs/方案-asdf四批改造-原内容与修改.md": {"作用": "asdf.md 四批改造方案文档（记忆库/插话/认知网络生长/策略融合）：原内容 → 修改后 → 修改点。", "关联": "用户口径：方案文档留在工作区，不送桌面", "注释": []},
     # ============ v2 批次（R-1~S-3 十系统） ============
     "app/llm/pipeline.py": {"作用": "R-1 流水线钩子注册表：6 个钩子点（user_prompt_submit/pre_generate/post_generate/pre_tool_use/post_tool_use/stop）、register/trigger/trigger_async/reset；每个钩子执行写 hook 事件；pre_tool_use 返回非 None 即阻断；settings.pipeline_hooks_disabled 按名禁用。", "关联": "api.py 模块级注册内置钩子（recent_context_inject/todos_board_inject/goal_proposal_surface/alert_surface/cohesion/fidelity）", "注释": ["trigger_async：inspect.isawaitable 识别协程钩子", "hook 事件 ran=False/True 是「底层没生效感」的对账出口"]},
     "app/skills/permission.py": {"作用": "R-2 工具权限三闸：闸1 硬拒绝（危险函数名/rm -rf/format/dd if=>/dev/）→ 闸2 规则（.env/mind.db/persona 敏感路径 + 工作区外绝对路径越界）→ 闸3 默认拒绝需显式 allow；每判必写 audit_log + tool_permission 事件。", "关联": "skills/loader.dispatch_tool 执行前调用；api._execute_sync 另有 pre_tool_use 钩子层", "注释": ["越界判定：盘符绝对路径且不含 mind-service → 拒", "审计失败不阻断主判定（try/except 包住）"]},
@@ -295,6 +296,8 @@ META = {
     "app/agents/subagents.py": {"作用": "S-1 子代理：隔离消息列表 + 最大轮数（subagent_max_rounds 钳制）+ 只回最终文本（≤2000 字）；角色提示 learning/memory_scan/planner/general；run_subagent_sync 用独立 client + asyncio.run 供同步工具调用。", "关联": "subagent 内置工具；cognition/learn.py 双源查询走 learning 子代理", "注释": ["persona_prompt 可注入（测试不碰生产库）", "无工具时单发 llm.chat，有工具走 chat_with_tools"]},
     "app/goals/extract.py": {"作用": "M-3 目标提取：GOAL_MARKERS（我想/我要/目标是…）后短语，排除问句型（想知道/想问）；同线索 PROPOSE_AFTER=2 次 → proposed；confirm 落 goals 表（24h 容忍空转），dismiss 搁置。", "关联": "api user_prompt_submit 钩子 goal_hint_extract + /v1/goals/proposals 端点 + goal_proposal_surface 钩子", "注释": ["normalize 去全部标点做跨轮匹配", "取第一个停顿点之前的片段（我想学英语，认真的→英语）"]},
     "app/life/goal_loop.py": {"作用": "S-3 目标循环：active 且 progress<1 的目标 last_progress_at 超 max_tolerable_idle_hours（默认 24h）→ goal_loop 事件 + goal_idle_alert 待浮现；不替她做决定。", "关联": "main.py goal_loop tick 钩子；api alert_surface 钩子；/v1/goals/{id}/progress 推进即重置计时", "注释": ["idle_hours 浮点小时数，日志可对账"]},
+    "app/life/health.py": {"作用": "参数健康度·每日体检报告：6 项检查（目标空转/curiosity 饱和/兴趣污染/轨迹垃圾/预算越界/认知信号基线），每天按日期门控由 tick 跑一次写 daily_health 事件，/v1/health/report 随时人工触发。", "关联": "main.py daily_health 钩子；api /v1/health/report；消费 goal_loop/drives/subjective/flow/simulate 的读数", "注释": ["PE_FLOOR 是认知效用基线，低于它意味着思考项靠兜底撑"]},
+    "tests/test_param_health.py": {"作用": "参数健康度批次验收（17 用例）：clock 锚点字符串/budget 钳制/beliefs 旧版升级/话题提取/决策候选集与 PE 基线/curiosity 衰减/兴趣污染过滤/每日体检。", "关联": "clock/settings/beliefs/flow/cohesion/engine/simulate/drives/subjective/health", "注释": []},
     "app/llm/context_builder.py": {"作用": "B 分层加权上下文 + 滚动摘要 + M-2 预算压缩：parts 带 (标签,文本,优先级)，超 budget 从低权重层逐级裁剪（技能提示→extra→摘要→近期对话→记忆块），保底按剩余预算均分硬截，人格核心永不裁剪；裁剪必写 context_budget 事件。", "关联": "api._chat_core 组装 sys_prompt；rolling_summary 每 N 轮压缩旧对话", "注释": ["budget=settings.context_budget_chars（6000）", "SUMMARY_KEEP=3 段 × 400 字"]},
     "app/llm/fidelity.py": {"作用": "C 人格保真：规则预筛 → emotion_consistency_check（自身 valence>0.3 却输出负面词 → 判不一致）→ LLM 裁判打分 → 低于阈值重生成一次。", "关联": "api post_generate fidelity 钩子", "注释": []},
     "app/llm/retrieval.py": {"作用": "A 检索优先生成：memory_need_judgment 判定是否需要记忆 + retrieve_for_generation 检索 + memory_block 组装。", "关联": "api._chat_core 生成前调用", "注释": []},
@@ -305,7 +308,21 @@ META = {
     "tests/test_emotion_separation.py": {"作用": "情绪分离验收：感知与自身互不覆盖/动力学限幅/5 轮悲伤不破 -0.3/低 budget 弱跟随/风格枚举。", "关联": "emotion/state", "注释": []},
     "scripts/build_change_log.py": {"作用": "A–E 批次方案文档生成器（桌面）。", "关联": "用户规则：每次修改写方案", "注释": []},
     "scripts/build_change_log_v2.py": {"作用": "v2 批次方案文档生成器（桌面）。", "关联": "用户规则：每次修改写方案", "注释": []},
+    "app/persona/governance.py": {"作用": "人格锚点治理（代码层）：identity.md 的 sha256 指纹基线 + 启动变更检测；变化 → audit_log(persona_identity_changed) + life_log(persona_governance) + persona_change_alert（由 api alert_surface 钩子在下一轮对话浮现，她自然告知用户）。fingerprint 参数可注入（测试不改真实灵魂文件）。", "关联": "main.py 启动调用；api._hook_alert_surface 消费 alert；GOVERNANCE.md 是它的说明书", "注释": ["指纹只覆盖 identity.md（灵魂文件），不含 voice/model-tunings", "SETTING_FINGERPRINT/SETTING_ALERT 存 system_settings"]},
+    "app/identity/persona_proposals.py": {"作用": "E 层人格经验提案：从对话经验里提炼人格微调建议 → personality_proposals 表 pending，用户确认后才生效（人格不悄悄改）。", "关联": "life loop persona_proposals 钩子；/v1/persona/proposals 端点", "注释": ["与 ash E 提案同一条治理原则：pending + 确认"]},
+    "data/persona/default/GOVERNANCE.md": {"作用": "开发者专读治理文档（不进 LLM）：文件分界表 / 「模拟意志」产品叙事的机制真相（G 公式基于人格+记忆+状态，单轮对话不可直接改写）/ 三处矛盾的修正记录 / 治理规则。", "关联": "app/persona/governance.py 的说明书；loader 不加载此文件", "注释": []},
+    "tests/test_governance.py": {"作用": "锚点治理验收：指纹稳定 / 基线→变更检测→审计+告知 / identity.md 无治理话且三矛盾已对齐 / GOVERNANCE.md 不进人格。", "关联": "persona/governance", "注释": []},
+    "scripts/diag_live_checks.py": {"作用": "实地诊断（只读 mode=ro 连活库）：图生长/记忆/episodic/静默规划/主动系统/RPE/工作记忆/上下文读数一次跑完。", "关联": "排查「查1~查6」；不写库、不迁移", "注释": ["注意：life_log 表只存 tick 行，事件明细在 data/logs/life.log"]},
+    "scripts/diag_life_log.py": {"作用": "实地诊断 part2：扫 data/logs/life.log（JSONL 事件流）统计事件计数并给出各事件最新样本。", "关联": "diag_live_checks.py 的补充（silent_planning/heartbeat/graph_growth/interjection 都在这）", "注释": []},
     "scripts/bundle_knowledge.py": {"作用": "知识库捆绑：144 → 21 文件。", "关联": "skills/knowledge", "注释": []},
+    "app/decisions/strategy.py": {"作用": "策略层（asdf 批4 融合版）：从她此刻的关系/情绪/疲劳状态连续推导 5 个表达倾向（openness/initiative/distance/tension/intensity，全 sigmoid 无 if-else），tension 用乘性项 attachment×(1−security) 表达「越在乎越不安」；TENDENCY_LEXICON 把数值翻成内心戏；STATE_AXES_LEGEND + RHYTHM_LEGEND 是给 LLM 的读法坐标（只说数值含义，不预设场景）。用户说什么都不参与本模块计算。", "关联": "engine._with_tendencies 挂进 decision；params 注入 prompt；discourse.choose_act 接住；fidelity.strategy_consistency_check 兜底", "注释": ["连续函数覆盖全部状态：用户输入不参与，只有状态变才变", "低/中/高三段翻译（0.35/0.65 分界）"]},
+    "tests/test_memory_turn.py": {"作用": "记忆库修复验收（8 用例）：每轮写 episodic（降级/重复不写、重要度分层）、recall 能想起对话（修复核心）。", "关联": "memory/store.remember_turn + memory/recall", "注释": []},
+    "tests/test_interjection.py": {"作用": "对话中插话验收（10 用例）：4 条规则（频率/时机/内容源/形态）+ 消费才清空（孵化信号保留至发出、6h 过期）。", "关联": "proactive/engine._interjection_run", "注释": []},
+    "tests/test_graph_growth.py": {"作用": "认知网络生长验收（11 用例）：对话驱动长节点/命中加激活/单提及不长/每 tick 限额/容量封顶/stats 生长可见/pred_error 按边独立。", "关联": "cognition/network.grow_tick + decisions/simulate._topic_edges", "注释": []},
+    "tests/test_strategy.py": {"作用": "策略融合验收（16 用例）：关系状态量列与域校验/演化与回归/倾向连续性与乘性张力/参数注入/choose_act 与 fidelity 对齐/高浓度跳过缝合。", "关联": "strategy + emotion/state + life/state + params + flow + fidelity + cohesion", "注释": []},
+    "tests/test_emotion_hidden_fixes.py": {"作用": "批4 隐患修复验收（16 用例）：双轨速度对齐（8 维同样门控+限幅、主导情绪不抢跑、多轮后两轨一起到位）/ attachment 看方向（负面不加深）/ 插话频率 OR / 生长质量闸（弱连接不新建、新边低困惑）/ 节奏硬约束（该拉扯时没拉扯）。", "关联": "emotion/state + proactive/engine + cognition/network + llm/fidelity", "注释": []},
+    "tests/test_archive_freshness.py": {"作用": "档案新鲜度门禁（用户规则机械化）：改了代码没重建《她-完整代码档案.md》→ 测试红并给出修复命令；app/ 下新 .py 未登记进 ORDER 也红。标记 archival，可用 -m \"not archival\" 跳过。", "关联": "scripts/build_archive.py", "注释": []},
+    "tests/test_live_fixes.py": {"作用": "实地诊断后的修复验收（15 用例）：内容词无碎片/无跨功能字黏连、RPE 记账（强化与危险路径）、工作记忆 4 槽稳定刷新、静默规划优先挑最近相关边、cohesion 检测模式与改写开关。", "关联": "memory/recall + decisions/drives + memory/store + life/planning + llm/cohesion_check", "注释": []},
 }
 
 # 档案包含顺序
@@ -315,7 +332,7 @@ ORDER = [
     ("三、常驻生命层", ["app/life/state.py", "app/life/loop.py", "app/life/planning.py",
                     "app/life/homeostasis.py", "app/life/self_model.py", "app/life/stimulus.py",
                     "app/life/maintenance.py", "app/life/flowjournal.py",
-                    "app/life/goal_loop.py"]),
+                    "app/life/goal_loop.py", "app/life/health.py"]),
     ("四、降级系统", ["app/degradation/engine.py", "app/degradation/forest.py",
                    "app/degradation/intent.py"]),
     ("五、话语流", ["app/discourse/flow.py", "app/llm/cohesion_check.py",
@@ -323,6 +340,7 @@ ORDER = [
     ("六、决策系统", ["app/decisions/engine.py", "app/decisions/simulate.py",
                    "app/decisions/refusal.py", "app/decisions/rebuttal.py",
                    "app/decisions/followup.py", "app/decisions/drives.py",
+                   "app/decisions/strategy.py",
                    "app/goals/extract.py"]),
     ("七、情绪与时钟", ["app/emotion/state.py", "app/emotion/clock.py",
                     "app/emotion/subjective.py"]),
@@ -331,7 +349,9 @@ ORDER = [
                    "app/cognition/judge.py", "app/cognition/audit.py"]),
     ("九、记忆", ["app/memory/store.py", "app/memory/recall.py", "app/memory/compact.py"]),
     ("十、人格与原则", ["app/persona/loader.py", "app/persona/layer.py",
-                    "app/persona/inject.py", "app/principles.py", "app/identity/beliefs.py"]),
+                    "app/persona/inject.py", "app/principles.py", "app/identity/beliefs.py",
+                    "app/identity/persona_proposals.py",
+                    "app/persona/governance.py"]),
     ("十一、主动对话", ["app/proactive/settings.py", "app/proactive/triggers.py",
                      "app/proactive/engine.py", "app/proactive/scheduler.py"]),
     ("十二、服务与技能", ["app/service/tasks.py", "app/service/ws.py",
@@ -343,7 +363,8 @@ ORDER = [
                        "app/llm/context_builder.py", "app/llm/fidelity.py",
                        "app/llm/retrieval.py", "app/main.py",
                        "app/api.py", "app/ui.py", "app/static/index.html"]),
-    ("十四、数据层", ["data/persona/default/identity.md", "data/persona/default/voice/base.yaml",
+    ("十四、数据层", ["data/persona/default/identity.md", "data/persona/default/GOVERNANCE.md",
+                   "data/persona/default/voice/base.yaml",
                    "data/persona/default/voice/no-go.md",
                    "data/persona/default/model-tunings/deepseek-v4-flash.yaml",
                    "data/lexicon/forest.json", "data/lexicon/discourse.json",
@@ -361,11 +382,19 @@ ORDER = [
                  "tests/test_security.py", "tests/test_decision_suite.py",
                  "tests/test_skills.py", "tests/test_ui.py",
                  "tests/test_skill_installer.py", "tests/test_ash_transplant.py",
-                 "tests/test_emotion_separation.py", "tests/test_v2_systems.py"]),
+                 "tests/test_emotion_separation.py", "tests/test_v2_systems.py",
+                 "tests/test_governance.py", "tests/test_param_health.py",
+                 "tests/test_memory_turn.py", "tests/test_interjection.py",
+                 "tests/test_graph_growth.py", "tests/test_strategy.py",
+                 "tests/test_emotion_hidden_fixes.py",
+                 "tests/test_live_fixes.py",
+                 "tests/test_archive_freshness.py"]),
     ("十六、脚本", ["scripts/acceptance_live.py", "scripts/acc_8.py", "scripts/acc_final.py",
                  "scripts/diag_13.py", "scripts/build_archive.py",
                  "scripts/build_change_log.py", "scripts/build_change_log_v2.py",
-                 "scripts/bundle_knowledge.py"]),
+                 "scripts/bundle_knowledge.py", "scripts/diag_live_checks.py",
+                 "scripts/diag_life_log.py"]),
+    ("十七、方案文档", ["docs/方案-asdf四批改造-原内容与修改.md"]),
 ]
 
 

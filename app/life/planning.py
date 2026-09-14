@@ -21,12 +21,35 @@ SILENT_ACTIONS = [
     {"name": "self_note", "cognitive_gain": 0.15, "metabolic": 0.005},
 ]
 
-INCUBATE_G = -0.05      # 孵化阈值（与 R7 共用同一入口）
+INCUBATE_G = -0.03      # 孵化阈值（与 R7 共用同一入口）
+# 阈值由来：新长出的边 pred_error=0.15 → 最优候选 G = −0.50×0.15+0.03 = −0.045，
+# 旧的 −0.05 会让"刚长出来的概念永远孵化不了"；−0.03 让新边可孵化、
+# 种子边（PE≈0.44 → G≈−0.19）照旧稳过。
 INCUBATE_BUDGET = 0.4
 
 
-def top_pe_edges(database: Database | None = None, n: int = 3) -> list[dict]:
-    conn = (database or db).conn()
+def top_pe_edges(database: Database | None = None, n: int = 3,
+                 prefer_recent: bool = True) -> list[dict]:
+    """挑静默规划要琢磨的边。
+
+    修复（实地诊断：latent_intentions 全指向种子边 自我→存在）：
+    优先挑"与最近对话相关"的边（复用 decisions.simulate._topic_edges 的内容词匹配），
+    只在她最近没聊到任何边时，才退回全图 pred_error 最高的边。
+    """
+    dbx = database or db
+    conn = dbx.conn()
+    if prefer_recent:
+        try:
+            from app.cognition.network import (GROW_WINDOW_SECONDS,
+                                               _recent_material)
+            from app.decisions.simulate import _topic_edges
+            texts = _recent_material(dbx, GROW_WINDOW_SECONDS)
+            if texts:
+                hits = _topic_edges(" ".join(texts), dbx)
+                if hits:
+                    return [dict(r) for r in hits[:n]]
+        except Exception:
+            log.exception("静默规划：取最近对话相关边失败，退回最高困惑边")
     rows = conn.execute(
         "SELECT src, dst, relation, pred_error FROM graph_edges"
         " WHERE pred_error > 0 ORDER BY pred_error DESC LIMIT ?", (n,)).fetchall()

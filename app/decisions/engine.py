@@ -47,7 +47,7 @@ class DecisionEngine:
     def decide(self, user_text: str, session_id: str = "local") -> dict:
         """R17 骨架：decide 异常 → 回滚到最近检查点，重试 ≤1 次。"""
         try:
-            return self._decide_once(user_text, session_id)
+            return self._with_tendencies(self._decide_once(user_text, session_id))
         except Exception:
             log.exception("decide 异常（第一次）：回滚到最近检查点后重试（R17）")
             try:
@@ -55,7 +55,25 @@ class DecisionEngine:
                 rollback_to_last_checkpoint(self.db)
             except Exception:
                 log.exception("回滚到检查点失败，仍按原状重试")
-            return self._decide_once(user_text, session_id)
+            return self._with_tendencies(self._decide_once(user_text, session_id))
+
+    def _with_tendencies(self, decision: dict) -> dict:
+        """策略层（asdf 批4）：状态 → 5 个连续表达倾向 + 内心戏，挂进 decision。
+
+        由状态连续推导（不看用户说什么），下游 choose_act / params / fidelity 共用。
+        """
+        if not isinstance(decision, dict):
+            return decision
+        try:
+            from app.decisions.strategy import (derive_expression_tendencies,
+                                                tendency_to_inner_voice)
+            snap = self._state.snapshot() if hasattr(self._state, "snapshot") else {}
+            tend = derive_expression_tendencies(snap)
+            decision["expression_tendencies"] = tend
+            decision["inner_voice"] = tendency_to_inner_voice(tend)
+        except Exception:
+            log.exception("策略倾向推导失败（不阻塞决策）")
+        return decision
 
     def _decide_once(self, user_text: str, session_id: str = "local") -> dict:
         from app.degradation.engine import degradation
@@ -92,10 +110,10 @@ class DecisionEngine:
             elif any(w in user_text for w in ("你错了", "不对", "说错", "纠正", "搞错了")):
                 apply_event(self.db, kind="correct")
 
-        # R15′ 认知闭合：未知领域提问 → 最高困惑边 pred_error 累积
+        # R15′ 认知闭合：未知领域提问 → 相关边 pred_error 累积（按边独立）
         if (not frozen and context.get("domain_confidence") == "unknown"
                 and context.get("domain") != "general"):
-            accumulate_pred_error(self.db)
+            accumulate_pred_error(self.db, topic=user_text)
 
         # R11′ 内稳态：每轮扣减（深 −0.02 / 短 −0.005）→ 重读快照让 G 用扣后 budget
         apply_turn_cost(user_text, context.get("intensity"), self.db)
@@ -196,18 +214,21 @@ class DecisionEngine:
             return {"action": "REPLY", "rebuttal_color": rebut["color"],
                     "reason": rebut["reason"], "hypotheses": hyps}
         # 自主决策：候选行动 + 预期自由能 argmin G（每轮都走）
+        # 候选集常驻 reply/counter_ask/lookup（G 每轮都有选择空间）；
+        # 反问/查证的认知效用按情境钩子给（没钩子时它们不会赢，见 simulate.hooks）
+        question_hook = any(w in user_text for w in ("吗", "呢", "？", "?", "为什么",
+                                                     "怎么", "什么", "你觉得",
+                                                     "聊聊", "说说"))
+        unknown_hook = (context.get("domain_confidence") == "unknown"
+                        and context.get("domain") != "general")
+        hooks = {"question": question_hook, "unknown": unknown_hook,
+                 "pending": False}
         if state in ("推开", "回避"):
             candidates = ["silence", "reply"]
         elif is_closing(user_text):
             candidates = ["closing", "contest"]
         else:
-            candidates = ["reply"]
-            if any(w in user_text for w in ("吗", "呢", "？", "?", "为什么", "怎么",
-                                            "什么", "你觉得", "聊聊", "说说")):
-                candidates.append("counter_ask")
-            if (context.get("domain_confidence") == "unknown"
-                    and context.get("domain") != "general"):
-                candidates.append("lookup")
+            candidates = ["reply", "counter_ask", "lookup"]
             if skill:
                 candidates.append("skill")
             if confront:
@@ -224,8 +245,7 @@ class DecisionEngine:
         # pending 补偿：情绪恢复且议程非空 → κ=0.4 + 优先追问；本轮消费一条
         pending_active = bool(pending_now)
         if pending_active and (snap or {}).get("valence", 0) >= -0.5:
-            if "counter_ask" not in candidates:
-                candidates.append("counter_ask")
+            hooks["pending"] = True
             pending_now = pending_now[1:]
             save_pending(self.db, pending_now)
 
@@ -234,7 +254,8 @@ class DecisionEngine:
 
         action, g, detail = pick_action(candidates, hyps, self.db,
                                         state=snap or {}, familiarity=familiarity,
-                                        kappa=kappa, damping=damping)
+                                        kappa=kappa, damping=damping,
+                                        hooks=hooks)
         if action == "skill":
             return {
                 "action": "SKILL", "skill_name": skill["dir"],

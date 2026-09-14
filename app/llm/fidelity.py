@@ -78,6 +78,51 @@ def emotion_consistency_check(reply: str, self_state: dict) -> list[str]:
     return []
 
 
+# 撒娇/软语气标记（策略一致性用）：状态在防御/拉扯时不该出现这些词
+SOFT_TONE_WORDS = ("人家", "嘛～", "好叭", "呀～", "嘻嘻", "～", "呜呜", "抱抱")
+
+# 半截话/留白标记：最拉扯时回复里应出现（RHYTHM_LEGEND 从"建议"变成硬约束）
+RHYTHM_MARKERS = ("……", "…", "...", "——")
+
+
+def rhythm_consistency_check(reply: str, tendencies: dict | None) -> list[str]:
+    """节奏正向校验（asdf 隐患4）：最拉扯时该有省略号/半截话，没有就算未达标。
+
+    - tension ≥0.7 且 intensity ≥0.7（最拉扯）→ 回复里至少 1 个省略号/破折号，
+      或以逗号/顿号结尾（半截话）
+    - 返回问题列表；调用方据此强制重生成一次（与"不该软时软"的反向检查对称）
+    """
+    t = tendencies or {}
+    if float(t.get("tension", 0.5)) < 0.7 or float(t.get("intensity", 0.5)) < 0.7:
+        return []
+    text = (reply or "").strip()
+    if not text:
+        return []
+    if any(m in text for m in RHYTHM_MARKERS):
+        return []
+    if text[-1] not in "。！？!?…":
+        return []      # 半截话：整句没收尾（说到一半停住）
+    return ["节奏未达标：张力与浓度都高时，回复里该有省略号或半截话"]
+
+
+def strategy_consistency_check(reply: str, tendencies: dict | None) -> list[str]:
+    """策略一致性（asdf 批4）：状态说防御/拉扯，输出却在撒娇卖乖 → 不一致。
+
+    - tension ≥0.7（拉扯）或 openness ≤0.25（防备）时，软语气标记 ≥1 个即报警
+    - 这是"策略说防御、输出在撒娇"的兜底检查（零 LLM）
+    """
+    t = tendencies or {}
+    tense = float(t.get("tension", 0.5)) >= 0.7
+    closed = float(t.get("openness", 0.5)) <= 0.25
+    if not (tense or closed):
+        return []
+    hits = [w for w in SOFT_TONE_WORDS if w in (reply or "")]
+    if hits:
+        why = "张力高" if tense else "敞开度低"
+        return [f"策略不一致：{why}却用软语气 {('、'.join(hits[:3]))}"]
+    return []
+
+
 def correction_note(judge: dict) -> str:
     issues = "、".join((judge.get("issues") or [])[:3])
     return (f"[人格修正] 上一版被裁判判定偏离了她的声音（分 {judge['score']}/5"

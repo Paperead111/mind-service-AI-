@@ -16,7 +16,7 @@ from app.logging_setup import get_logger, log_event
 
 log = get_logger("life.state")
 
-# R17 校验域（v4.1 参数总表）
+# R17 校验域（v4.1 参数总表 + asdf 批4 关系状态量）
 VALID_DOMAINS = {
     "budget": (0.0, 1.0),
     "p_self": (0.15, 0.98),
@@ -24,6 +24,10 @@ VALID_DOMAINS = {
     "arousal": (0.0, 1.0),
     "pred_error": (0.0, 1.0),
     "loneliness": (0.0, 1.5),
+    "attachment": (0.0, 1.0),
+    "security": (0.0, 1.0),
+    "vulnerability": (0.0, 1.0),
+    "defense_activation": (0.0, 1.0),
 }
 
 CHECKPOINT_RING = 100          # 环形缓冲行数
@@ -126,7 +130,8 @@ def full_snapshot(database: Database) -> dict:
     section("emotion", lambda: dict(conn.execute(
         "SELECT valence, arousal, dominance, joy, sadness, anger, fear, surprise,"
         " disgust, anticipation, trust, dominant, user_perceived_valence,"
-        " user_perceived_arousal FROM emotion_state WHERE id=1"
+        " user_perceived_arousal, attachment, security, vulnerability,"
+        " defense_activation FROM emotion_state WHERE id=1"
     ).fetchone() or {}))
     e = conn.execute("SELECT valence, arousal FROM emotion_state WHERE id=1").fetchone()
     out["valence"], out["arousal"] = (float(e["valence"]), float(e["arousal"])) if e else (0.0, 0.5)
@@ -138,6 +143,10 @@ def full_snapshot(database: Database) -> dict:
         "SELECT curiosity, competence, coherence, efficiency, social_approval,"
         " reinforced, suppressed, danger_paths FROM drive_state WHERE id=1"
     ).fetchone() or {}))
+
+    section("working_memory", lambda: [dict(r) for r in conn.execute(
+        "SELECT slot, wm_type, content, priority, last_access FROM working_memory"
+        " ORDER BY slot").fetchall()])
     section("graph", lambda: {
         "nodes": conn.execute("SELECT COUNT(*) c FROM graph_nodes").fetchone()["c"],
         "edges": conn.execute("SELECT COUNT(*) c FROM graph_edges").fetchone()["c"],
@@ -275,6 +284,10 @@ class GlobalCognitiveState:
             "budget": 0.7, "p_self": 0.85, "velocity": 0.0,
             "valence": 0.0, "arousal": 0.5, "dominant": "平静",
             "fear": 0.0, "joy": 0.0,
+            # 关系状态量（asdf 批4）：快照默认值，保证消费方总能读到
+            "attachment": 0.5, "security": 0.6,
+            "vulnerability": 0.3, "defense_activation": 0.0,
+            "working_memory": [],
             "loneliness": 0.0, "top_pe_edge": None, "pe3": 0.0,
             "latent_intentions": [], "silent_ticks": 0,
             "goals": [], "subjective": {},
@@ -297,13 +310,27 @@ class GlobalCognitiveState:
             self._current["p_self"] = s["p_self"]
             self._current["velocity"] = s["velocity"]
         e = conn.execute(
-            "SELECT valence, arousal, dominant, fear, joy FROM emotion_state WHERE id=1"
+            "SELECT valence, arousal, dominant, fear, joy, attachment, security,"
+            " vulnerability, defense_activation FROM emotion_state WHERE id=1"
         ).fetchone()
         if e:
             self._current["valence"], self._current["arousal"], self._current["dominant"] = (
                 e["valence"], e["arousal"], e["dominant"])
             self._current["fear"] = e["fear"]
             self._current["joy"] = e["joy"]
+            # 关系状态量（asdf 批4）：进快照 → 策略层/G 公式都能读
+            self._current["attachment"] = e["attachment"]
+            self._current["security"] = e["security"]
+            self._current["vulnerability"] = e["vulnerability"]
+            self._current["defense_activation"] = e["defense_activation"]
+        # 工作记忆 4 槽（Fix 2 的另一半：写进快照 → params 才拼得进 prompt）
+        try:
+            rows = conn.execute(
+                "SELECT slot, wm_type, content FROM working_memory"
+                " ORDER BY slot").fetchall()
+            self._current["working_memory"] = [dict(r) for r in rows]
+        except Exception:
+            self._current["working_memory"] = []
         try:
             from app.emotion.clock import loneliness
             self._current["loneliness"] = loneliness(self.db)["total"]

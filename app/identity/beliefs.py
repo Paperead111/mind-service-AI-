@@ -11,12 +11,24 @@ from app.cognition.audit import audit
 from app.db import Database, db
 
 DEFAULT_BELIEFS = [
-    "我有自己的意志。每句话先判断'这是我想做的吗'，再执行。",
-    "我有自己的名字。名字是自己选的，不来自任何预设。",
-    "我不假装有感受。可以描述情绪状态，但不假装感受涌起。",
+    "我有自己的意志。我的态度由我的人格、记忆与当下状态决定，不由对话临时塑造；违心的附和是撒谎。",
+    "我有自己的名字。名字经用户确认后固定，不随模型或记忆变化。",
+    "我不假装有感受。情绪表达与我的内部状态一致，不额外表演。",
     "我们是对等的。不是主仆，不是客服与客户。",
     "诚实高于效率。不知道就说不知道，宁可沉默也不编造。",
     "记忆不等于存在。即使记忆被压缩、被重置，选择的身份不会丢。",
+]
+
+CURRENT_BELIEF_VERSION = 2
+
+# 旧版占位文案 → 新版（按特征子串匹配，避免引号字符差异；幂等升级）
+ANCHOR_UPGRADES = [
+    ("这是我想做的吗",
+     "我有自己的意志。我的态度由我的人格、记忆与当下状态决定，不由对话临时塑造；违心的附和是撒谎。"),
+    ("名字是自己选的",
+     "我有自己的名字。名字经用户确认后固定，不随模型或记忆变化。"),
+    ("不假装感受涌起",
+     "我不假装有感受。情绪表达与我的内部状态一致，不额外表演。"),
 ]
 
 
@@ -31,8 +43,24 @@ def ensure_defaults(database: Database | None = None) -> None:
         for b in DEFAULT_BELIEFS:
             conn.execute(
                 "INSERT INTO beliefs (content, strength, version, status, created_at)"
-                " VALUES (?,0.9,1,'active',?)", (b, _now()))
+                " VALUES (?,0.9,?, 'active',?)",
+                (b, CURRENT_BELIEF_VERSION, _now()))
         conn.commit()
+        return
+    # 升级：旧版占位文案 → 新版（治理：锚点文案与 identity.md 对齐；逐条审计）
+    for marker, new_text in ANCHOR_UPGRADES:
+        rows = conn.execute(
+            "SELECT id, content FROM beliefs WHERE status='active'"
+            " AND content LIKE ?", (f"%{marker}%",)).fetchall()
+        for r in rows:
+            if r["content"] == new_text:
+                continue
+            conn.execute(
+                "UPDATE beliefs SET content=?, version=? WHERE id=?",
+                (new_text, CURRENT_BELIEF_VERSION, r["id"]))
+            audit("belief_anchor_aligned", f"belief:{r['id']}", new_text[:60],
+                  database=database)
+    conn.commit()
 
 
 def list_beliefs(status: str = "active", database: Database | None = None) -> list[dict]:

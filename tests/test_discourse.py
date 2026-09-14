@@ -61,43 +61,75 @@ class TestFlow(DiscourseTestCase):
 
 
 class TestCohesion(DiscourseTestCase):
-    def test_zero_conjunction_fixed(self):
-        text = "我认可你的想法。你觉得接下来该怎么办？"
+    def test_default_is_detect_only(self):
+        """asdf 裁定：默认只检测不修改（废除强行插词/标点替换）。"""
+        text = "我认可你的想法。这样做风险很大。"
         fixed, issues = cohesion_check(text, [], "搬家")
+        self.assertTrue(issues)                       # 检测到零衔接
+        self.assertEqual(fixed, text)                 # 但一个字都不改
+        self.assertTrue(any("零衔接" in i for i in issues))
+
+    def test_rewrite_mode_still_available(self):
+        """开关打开时恢复改写行为（兼容层，默认关闭）。"""
+        text = "我认可你的想法。这样做风险很大。"
+        fixed, issues = cohesion_check(text, [], "搬家", rewrite=True)
         self.assertTrue(issues)
-        # 句号改逗号 + 过渡词：不再有"A。B。"零衔接
         from app.discourse.flow import TRANSITIONS
         self.assertIn("，", fixed)
         self.assertTrue(any(t in fixed for t in TRANSITIONS))
 
-    def test_elaboration_opening_not_fixed(self):
-        text = "这有点难。也就是说，得先想清楚。"
-        fixed, issues = cohesion_check(text, [], None)
+    def test_question_second_sentence_not_stuffed(self):
+        """修复：问句前不许硬插过渡词（"换句话说你知道你叫什么吗"式垃圾）。"""
+        text = "我认可你的想法。你觉得接下来该怎么办？"
+        fixed, issues = cohesion_check(text, [], None, rewrite=True)
+        self.assertEqual(issues, [])
+        self.assertEqual(fixed, text)
+
+    def test_transition_not_inserted_twice(self):
+        """修复：过渡词已在文中出现 → 不再插入（防"换句话说"×2）。"""
+        text = "我认可你的想法。换句话说，这步必须稳。"
+        fixed, issues = cohesion_check(text, [], None, rewrite=True)
         self.assertEqual(issues, [])
 
-    def test_anaphora_without_antecedent_removed(self):
+    def test_elaboration_opening_not_fixed(self):
+        text = "这有点难。也就是说，得先想清楚。"
+        fixed, issues = cohesion_check(text, [], None, rewrite=True)
+        self.assertEqual(issues, [])
+
+    def test_anaphora_reported_not_removed_by_default(self):
         text = "我也觉得挺对的。"
         fixed, issues = cohesion_check(text, [], None)
-        self.assertNotIn("也", fixed)
+        self.assertIn("也", fixed)                    # 默认不改
+        self.assertTrue(any("回指" in i for i in issues))
+        fixed_rw, _ = cohesion_check(text, [], None, rewrite=True)
+        self.assertNotIn("也", fixed_rw)              # 开关打开才删
 
-    def test_pronoun_replaced_with_topic(self):
+    def test_pronoun_reported_not_replaced_by_default(self):
         text = "那个问题其实不难。"
         fixed, issues = cohesion_check(text, [], "搬家")
-        self.assertIn("搬家", fixed)
+        self.assertNotIn("搬家", fixed)               # 默认不替换
+        self.assertTrue(any("指代" in i for i in issues))
+        fixed_rw, _ = cohesion_check(text, [], "搬家", rewrite=True)
+        self.assertIn("搬家", fixed_rw)
 
-    def test_50_rounds_no_zero_conjunction(self):
-        """验收 #29：50 轮短输入输出无零衔接结构（静态断言）。"""
+    def test_question_topic_not_injected(self):
+        """修复：整句问句当话题时，不拿它替换指代词（"你知道你叫什么吗"注入）。"""
+        text = "那个其实不难。"
+        fixed, issues = cohesion_check(text, [], "你知道你叫什么吗", rewrite=True)
+        self.assertEqual(issues, [])
+
+    def test_50_rounds_rewrite_mode_no_zero_conjunction(self):
+        """验收 #29（rewrite 模式）：50 轮陈述+陈述输入，改写后无零衔接。"""
         samples = [
-            "我听到了。你觉得下一步呢？",
-            "确实如此。我们继续聊刚才的？",
-            "挺有意思的。那后来怎么样了？",
-            "我明白。你还有什么想问的吗？",
-            "这个可以。我们先放一放？",
+            "我听到了。这样做风险很大。",
+            "确实如此。我们先想清楚再说。",
+            "挺有意思的。后来就按这个来。",
+            "我明白。先放一放再说。",
+            "这个可以。成本得算清楚。",
         ]
         for i in range(50):
             text = samples[i % len(samples)]
-            fixed, _ = cohesion_check(text, [], "搬家")
-            # 修正后不再出现两个完整句直接并置（第 2 句必有过渡词或逗号衔接）
+            fixed, _ = cohesion_check(text, [], "搬家", rewrite=True)
             import re
             sents = [s for s in re.split(r"[。！？]", fixed) if s.strip()]
             if len(sents) >= 2:
@@ -108,6 +140,14 @@ class TestCohesion(DiscourseTestCase):
                     or second.startswith(tuple(ELABORATION_OPENINGS))
                     or "，" in fixed,
                     f"第 {i} 轮存在零衔接：{fixed}")
+
+    def test_50_rounds_detect_mode_never_mutates(self):
+        """默认模式：50 轮下来原文一个字都不动（只报问题）。"""
+        samples = ["我听到了。这样做风险很大。", "确实如此。我们先想清楚再说。"]
+        for i in range(50):
+            text = samples[i % len(samples)]
+            fixed, _ = cohesion_check(text, [], "搬家")
+            self.assertEqual(fixed, text)
 
 
 if __name__ == "__main__":

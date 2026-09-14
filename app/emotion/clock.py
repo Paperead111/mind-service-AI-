@@ -142,6 +142,16 @@ def anchor_recall_due(database: Database | None = None) -> dict | None:
 
 
 def clock_summary(database: Database | None = None) -> dict:
+    anchor = anchor_recall_due(database)
+    if anchor is None:
+        anchor_text = "无需确认"
+    else:
+        anchor_text = ANCHOR_TEXT.get(anchor.get("reason"), "需要确认")
     return {"loneliness": loneliness(database),
             "goal_anxiety": goal_anxiety(database),
-            "anchor": anchor_recall_due(database)}
+            "anchor": anchor_text}
+
+
+ANCHOR_TEXT = {"never_confirmed": "从未确认过锚点",
+               "days": "超过 3 天未确认",
+               "rounds": "超过 100 轮未确认"}

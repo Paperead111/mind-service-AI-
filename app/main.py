@@ -57,6 +57,14 @@ async def lifespan(app: FastAPI):
         else:
             log.info("Key 连通性探测通过（HTTP 200，models 查询）")
 
+    # ---------- 人格锚点治理：启动登记指纹 / 变更检测（修改 identity.md = 修改灵魂） ----------
+    from app.persona.governance import check_identity_governance
+    check_identity_governance(db)
+
+    # ---------- 参数体检：主动预算越界值（如 200000）启动即修回默认 ----------
+    from app.proactive.settings import sanitize
+    sanitize(db)
+
     # ---------- R1 生命循环底座：常驻 60s tick（后台持续演化，不依赖用户消息） ----------
     from app.cognition.learn import learning_scan_tick
     from app.cognition.network import grow_tick
@@ -76,6 +84,19 @@ async def lifespan(app: FastAPI):
                             lambda elapsed: maybe_generate_thought(elapsed, db, llm_client))
     life_loop.register_hook("persona_proposals",
                             lambda elapsed: maybe_propose(db, llm_client))
+    # S-2 定时提醒 + S-3 目标循环（v2 方案，tick 钩子）
+    from app.life.goal_loop import goal_loop_tick
+    from app.service.cron import cron_tick
+    life_loop.register_hook("goal_loop", lambda elapsed: goal_loop_tick(elapsed, db))
+    life_loop.register_hook("cron", lambda elapsed: cron_tick(elapsed, db))
+    # 参数健康度：curiosity 饱和防护 + 每日体检报告
+    from app.decisions.drives import DriveSystem
+    from app.life.health import daily_health_tick
+    drives_life = DriveSystem(db)
+    life_loop.register_hook("drives_decay",
+                            lambda elapsed: drives_life.decay(elapsed, db))
+    life_loop.register_hook("daily_health",
+                            lambda elapsed: daily_health_tick(elapsed, db))
     app.state.life_loop = life_loop
     await life_loop.start()
 

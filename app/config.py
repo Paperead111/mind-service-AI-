@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     subagent_learning_enabled: bool = True    # S-1：学习双源查询走 learning 子代理
     goal_loop_enabled: bool = True            # S-3：目标循环（24h 空转检测）
     cron_enabled: bool = True                 # S-2：定时提醒（cron tick）
+    interjection_enabled: bool = True         # asdf 批2：对话中插话分支
+    strategy_enabled: bool = True             # asdf 批4：状态→表达倾向策略层
+    cohesion_rewrite_enabled: bool = False    # asdf 五：默认只检测不修改（True=恢复硬拼改写）
+    cohesion_regen_enabled: bool = False      # asdf 五：零衔接是否触发重生成（默认只记录）
 
 
 settings = Settings()

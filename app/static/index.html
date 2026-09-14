@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mind-service · 她</title>
+<style>
+  :root {
+    --bg:#0e1016; --bg2:#12141c; --panel:#161a24; --panel2:#1c2130;
+    --line:#262c3d; --line2:#303a52;
+    --txt:#e8eaf2; --sub:#8b94a8; --dim:#5d6577;
+    --accent:#9d8cff; --accent-soft:rgba(157,140,255,.14);
+    --amber:#f0b35e; --green:#4ade80; --red:#e06c75;
+    --radius:14px;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; }
+  body {
+    background:radial-gradient(1200px 600px at 70% -10%, rgba(157,140,255,.07), transparent 60%), var(--bg);
+    color:var(--txt);
+    font-family:"Inter","HarmonyOS Sans SC","MiSans","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+    display:flex; flex-direction:column; font-size:15px;
+  }
+  ::-webkit-scrollbar { width:9px; height:9px; }
+  ::-webkit-scrollbar-thumb { background:#2b3247; border-radius:6px; }
+  ::-webkit-scrollbar-thumb:hover { background:#39415c; }
+  ::-webkit-scrollbar-track { background:transparent; }
+
+  /* ---------- 顶栏 ---------- */
+  header {
+    display:flex; align-items:center; gap:12px; padding:12px 22px;
+    border-bottom:1px solid var(--line); background:rgba(18,20,28,.85);
+    backdrop-filter:blur(8px); position:sticky; top:0; z-index:10;
+  }
+  .logo { width:34px; height:34px; border-radius:50%;
+    background:linear-gradient(135deg,var(--accent),#6f5ce0);
+    display:flex; align-items:center; justify-content:center;
+    font-size:15px; font-weight:700; color:#fff; box-shadow:0 0 14px rgba(157,140,255,.35); }
+  header h1 { font-size:17px; font-weight:700; letter-spacing:.5px; }
+  header .spacer { flex:1; }
+  .status { display:flex; align-items:center; gap:7px; color:var(--sub); font-size:12.5px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 8px var(--green); animation:pulse 2.4s infinite; }
+  .dot.off { background:var(--red); box-shadow:0 0 8px var(--red); animation:none; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.45} }
+
+  /* ---------- 导航 ---------- */
+  nav {
+    display:flex; gap:6px; padding:12px 22px 0; flex-wrap:wrap;
+    background:var(--bg); border-bottom:1px solid var(--line);
+  }
+  nav button {
+    background:none; border:none; color:var(--sub); padding:8px 16px; font-size:14px;
+    cursor:pointer; border-radius:999px; transition:all .18s; font-family:inherit;
+  }
+  nav button:hover { color:var(--txt); background:var(--panel); }
+  nav button.active { color:var(--txt); background:var(--accent-soft); color:var(--accent); font-weight:600; }
+
+  main { flex:1; overflow:hidden; display:flex; flex-direction:column; }
+  .tab { display:none; flex:1; flex-direction:column; overflow:hidden; }
+  .tab.active { display:flex; animation:fadein .22s ease; }
+  @keyframes fadein { from{opacity:0; transform:translateY(4px)} to{opacity:1; transform:none} }
+
+  /* ---------- 对话 ---------- */
+  #chatlog {
+    flex:1; overflow-y:auto; padding:22px 16px; display:flex; flex-direction:column;
+    gap:14px; width:100%; max-width:880px; margin:0 auto;
+  }
+  .msg { display:flex; gap:10px; max-width:82%; }
+  .msg .bubble {
+    padding:11px 15px; border-radius:16px; line-height:1.65; white-space:pre-wrap;
+    word-break:break-word; font-size:15px; animation:fadein .25s ease;
+  }
+  .msg .meta { font-size:11.5px; color:var(--dim); margin:3px 2px 0; }
+  .msg.user { align-self:flex-end; flex-direction:row-reverse; }
+  .msg.user .bubble { background:linear-gradient(135deg,#31406b,#28355a); border-bottom-right-radius:5px; }
+  .msg.her { align-self:flex-start; }
+  .msg.her .bubble { background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:5px; }
+  .msg.her.degraded .bubble { background:#2a221c; border-color:#5c4636; }
+  .avatar {
+    width:34px; height:34px; border-radius:50%; flex-shrink:0;
+    background:linear-gradient(135deg,#f0b35e,#d97f4e); color:#1c1206;
+    display:flex; align-items:center; justify-content:center;
+    font-size:14px; font-weight:700; box-shadow:0 2px 8px rgba(0,0,0,.35);
+  }
+  .msg.user .avatar { background:linear-gradient(135deg,#4c6ef5,#3b5bdb); color:#fff; font-size:13px; }
+  .msg.sys { align-self:center; color:var(--sub); font-size:12.5px; background:var(--panel2);
+    padding:5px 14px; border-radius:999px; border:1px solid var(--line); }
+  .msg.sys .bubble { font-size:inherit; padding:0; background:none; border:none; }
+  .tagchip { display:inline-block; font-size:11px; color:var(--amber); border:1px solid rgba(240,179,94,.4);
+    border-radius:999px; padding:1px 8px; margin-right:6px; background:rgba(240,179,94,.08); }
+
+  /* 打字中 */
+  .typing .bubble { display:flex; gap:5px; align-items:center; padding:15px 17px; }
+  .typing i { width:7px; height:7px; border-radius:50%; background:var(--sub); display:inline-block; animation:blink 1.2s infinite; }
+  .typing i:nth-child(2){ animation-delay:.2s } .typing i:nth-child(3){ animation-delay:.4s }
+  @keyframes blink { 0%,70%,100%{opacity:.25; transform:translateY(0)} 35%{opacity:1; transform:translateY(-3px)} }
+
+  /* 输入区 */
+  .chatbar {
+    display:flex; gap:10px; padding:14px 16px 16px; border-top:1px solid var(--line);
+    background:rgba(18,20,28,.9); backdrop-filter:blur(8px); width:100%;
+  }
+  .chatbar .inner { display:flex; gap:10px; width:100%; max-width:880px; margin:0 auto; }
+  .chatbar textarea {
+    flex:1; background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    color:var(--txt); padding:12px 16px; font-size:15px; outline:none; resize:none;
+    font-family:inherit; line-height:1.5; max-height:140px; transition:border .18s;
+  }
+  .chatbar textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+  .chatbar button {
+    background:var(--accent); color:#0e0b1e; border:none; border-radius:14px; padding:0 26px;
+    font-size:15px; font-weight:700; cursor:pointer; transition:all .18s; font-family:inherit;
+  }
+  .chatbar button:hover:not(:disabled) { filter:brightness(1.12); }
+  .chatbar button:disabled { opacity:.4; cursor:wait; }
+
+  /* ---------- 卡片 ---------- */
+  .scroll { flex:1; overflow-y:auto; padding:16px 0 80px; width:100%; max-width:880px; margin:0 auto; }
+  .card {
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
+    padding:16px 18px; margin:10px 16px; transition:border .18s;
+  }
+  .card:hover { border-color:var(--line2); }
+  .card h3 { font-size:13.5px; margin-bottom:10px; color:var(--sub); font-weight:600; letter-spacing:.4px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .row:last-child { border-bottom:none; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:0; }
+  @media (max-width:720px){ .grid { grid-template-columns:1fr; } .msg { max-width:92%; } }
+  input[type=number], input[type=text] { background:var(--bg2); border:1px solid var(--line);
+    color:var(--txt); border-radius:9px; padding:8px 11px; width:150px; font-size:14px; outline:none; font-family:inherit; }
+  input:focus { border-color:var(--accent); }
+  input[type=checkbox] { width:17px; height:17px; accent-color:var(--accent); cursor:pointer; }
+  .btn { background:var(--accent); color:#0e0b1e; border:none; border-radius:9px; padding:8px 15px;
+    font-size:13px; font-weight:600; cursor:pointer; transition:all .15s; font-family:inherit; }
+  .btn:hover { filter:brightness(1.1); }
+  .btn.ghost { background:none; color:var(--accent); border:1px solid var(--accent); }
+  .btn.ghost:hover { background:var(--accent-soft); filter:none; }
+  .btn.small { padding:5px 11px; font-size:12px; border-radius:7px; }
+  .tag { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px;
+    background:var(--panel2); color:var(--sub); margin-right:6px; }
+  pre { white-space:pre-wrap; word-break:break-all; font-size:12.5px; color:var(--sub);
+    line-height:1.55; font-family:"Cascadia Code","Consolas","Microsoft YaHei",monospace; }
+  .k { color:var(--sub); font-size:13.5px; }
+  .b { color:var(--txt); font-weight:600; }
+  .good { color:var(--green); } .warn { color:var(--amber); } .bad { color:var(--red); }
+  .shadow-msg { border:1px solid var(--line); border-radius:11px; padding:11px 13px; margin:9px 0; font-size:14px; background:var(--bg2); }
+  .shadow-msg .meta { color:var(--sub); font-size:12px; margin-bottom:6px; }
+  .divider { height:1px; background:var(--line); margin:10px 0; }
+  .empty { color:var(--dim); font-size:13.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">她</div>
+  <h1>mind-service</h1>
+  <div class="spacer"></div>
+  <span class="status"><span class="dot" id="statusDot"></span><span id="headerInfo">连接中…</span></span>
+</header>
+<nav>
+  <button class="active" data-tab="chat">对话</button>
+  <button data-tab="state">状态</button>
+  <button data-tab="shadow">影子审阅</button>
+  <button data-tab="settings">设置</button>
+  <button data-tab="logs">日志</button>
+  <button data-tab="life">生命</button>
+</nav>
+<main>
+
+  <div id="tab-chat" class="tab active">
+    <div id="chatlog"></div>
+    <div class="chatbar">
+      <div class="inner">
+        <textarea id="msginput" rows="1" placeholder="跟她说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
+        <button id="sendbtn">发送</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-state" class="tab">
+    <div class="scroll">
+      <div class="card"><h3>情绪状态</h3><div id="emotionBox" class="k">加载中…</div></div>
+      <div class="card"><h3>内部时钟</h3><div id="clockBox" class="k">加载中…</div></div>
+      <div class="card"><h3>认知网络</h3><div id="graphBox" class="k">加载中…</div></div>
+      <div class="card"><h3>目标</h3><div id="goalsBox" class="k">加载中…</div></div>
+    </div>
+  </div>
+
+  <div id="tab-shadow" class="tab">
+    <div class="scroll" id="shadowBox"><div class="card k">加载中…</div></div>
+  </div>
+
+  <div id="tab-settings" class="tab">
+    <div class="scroll">
+      <div class="card"><h3>主动对话</h3>
+        <div class="row"><span>主动对话开关</span><input type="checkbox" id="cfg_enabled"></div>
+        <div class="row"><span>影子模式（只排练不真发）</span><input type="checkbox" id="cfg_shadow"></div>
+        <div class="row"><span>每日预算</span><input type="number" id="cfg_budget" min="1" max="200"></div>
+        <div class="row"><span>静默时段 起</span><input type="text" id="cfg_quiet_start" placeholder="23:00"></div>
+        <div class="row"><span>静默时段 止</span><input type="text" id="cfg_quiet_end" placeholder="08:00"></div>
+        <div class="row"><span></span><button class="btn" id="saveCfg">保存设置</button></div>
+      </div>
+      <div class="card"><h3>人格</h3><div id="personaBox" class="k">加载中…</div></div>
+      <div class="card"><h3>人格经验提案（她的成长申请）</h3><div id="proposalsBox" class="k">加载中…</div></div>
+      <div class="card"><h3>信念锚点</h3><div id="beliefsBox" class="k">加载中…</div></div>
+    </div>
+  </div>
+
+  <div id="tab-logs" class="tab">
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0">后台日志（data/logs/mind.log）</h3>
+      <button class="btn ghost small" id="refreshLogs">刷新</button>
+    </div>
+    <div class="scroll"><pre id="logsBox" class="card" style="margin:10px 16px;">加载中…</pre></div>
+  </div>
+
+  <div id="tab-life" class="tab">
+    <div class="scroll">
+      <div class="card"><h3>每日体检（/v1/health/report）</h3><div id="reportBox" class="k">加载中…</div></div>
+      <div class="card"><h3>健康自检（/v1/health/deep）</h3><div id="healthBox" class="k">加载中…</div></div>
+      <div class="card"><h3>主观系统（/v1/subjective）</h3><div id="subjBox" class="k">加载中…</div></div>
+      <div class="card"><h3>能力调用计数</h3><div id="capBox" class="k">加载中…</div></div>
+      <div class="card"><h3>生命日志（近 30 条）</h3><pre id="lifeBox" class="k" style="max-height:300px;overflow-y:auto;">加载中…</pre></div>
+    </div>
+  </div>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const api = async (path, opts={}) => {
+  const r = await fetch(path, {headers:{'Content-Type':'application/json'}, ...opts});
+  const data = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+};
+let history = [];
+const now = () => { const d=new Date(); return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0'); };
+
+function addMsg(cls, text, meta){
+  const d=document.createElement('div');
+  d.className='msg '+cls;
+  const col=document.createElement('div');
+  if(cls==='user'||cls==='her'||cls==='her degraded'){
+    const av=document.createElement('div');
+    av.className='avatar'; av.textContent = cls.startsWith('user') ? '我' : '她';
+    d.appendChild(av);
+    col.className='col';
+  }
+  const b=document.createElement('div'); b.className='bubble';
+  if(meta){ const m=document.createElement('span'); m.className='tagchip'; m.textContent=meta; b.appendChild(m); }
+  b.appendChild(document.createTextNode(text));
+  col.appendChild(b);
+  const t=document.createElement('div'); t.className='meta'; t.textContent=now();
+  col.appendChild(t);
+  d.appendChild(col);
+  $('chatlog').appendChild(d); $('chatlog').scrollTop=1e9;
+  return d;
+}
+
+function addTyping(){
+  const d=document.createElement('div');
+  d.className='msg her typing';
+  const av=document.createElement('div'); av.className='avatar'; av.textContent='她';
+  const b=document.createElement('div'); b.className='bubble';
+  b.innerHTML='<i></i><i></i><i></i>';
+  d.appendChild(av); d.appendChild(b);
+  $('chatlog').appendChild(d); $('chatlog').scrollTop=1e9;
+  return d;
+}
+
+async function send(){
+  const input=$('msginput'), text=input.value.trim();
+  if(!text) return;
+  input.value=''; autoGrow(input); addMsg('user', text);
+  $('sendbtn').disabled=true;
+  const typing=addTyping();
+  try{
+    const data = await api('/v1/chat',{method:'POST',body:JSON.stringify({message:text,history})});
+    typing.remove();
+    if(data.status==='degraded' || data.reply===null){
+      addMsg('her degraded','（信号中断——她暂时说不出话）','降级静默');
+    } else if(data.decision && data.decision.is_degraded){
+      addMsg('her degraded', data.reply, '信号不稳定');
+    } else {
+      addMsg('her', data.reply);
+    }
+    history.push({role:'user',content:text},{role:'assistant',content:data.reply||''});
+    if(history.length>20) history=history.slice(-20);
+  }catch(e){
+    typing.remove();
+    addMsg('sys','发送失败：'+e.message+'（服务是否还在运行？）');
+  }finally{ $('sendbtn').disabled=false; input.focus(); }
+}
+
+function autoGrow(t){
+  t.style.height='auto';
+  t.style.height=Math.min(140, t.scrollHeight)+'px';
+}
+
+$('sendbtn').onclick=send;
+const input=$('msginput');
+input.addEventListener('keydown',e=>{
+  if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); send(); }
+});
+input.addEventListener('input',()=>autoGrow(input));
+
+document.querySelectorAll('nav button').forEach(b=>{
+  b.onclick=()=>{
+    document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active'); $('tab-'+b.dataset.tab).classList.add('active');
+    loadTab(b.dataset.tab);
+  };
+});
+
+function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function loadTab(name){
+  try{
+    if(name==='state'){
+      const emo = await api('/v1/emotion');
+      const mod = emo.modulation||{};
+      const per = emo.perceived||{}, me = emo.self||{};
+      $('emotionBox').innerHTML =
+        '<span class="k">她自己的情绪</span>：<span class="b">'+esc(me.dominant||mod.dominant)+'</span>'+
+        ' &nbsp; 效价 '+esc(me.valence)+' / 唤醒 '+esc(me.arousal)+'<br>'+
+        '<span class="k">她感知到的对方</span>：<span class="b">'+esc(per.emotion||'—')+'</span>'+
+        (per.intensity?('（强度 '+esc(Math.round(per.intensity))+'）'):'')+
+        ' &nbsp; 感知效价 '+esc(per.valence)+' / 唤醒 '+esc(per.arousal)+'<br>'+
+        '<span class="empty">两轨分离：左边是她的体验，右边是她观察到的你；她不被你的情绪覆盖</span><br>'+
+        '<span class="k">注意力：'+esc(mod.attention)+
+        ' · 风险倍率：'+esc(mod.risk_multiplier)+' · 表达：'+esc(mod.expression)+'</span>';
+      const clk = await api('/v1/clock');
+      $('clockBox').innerHTML = '孤独感：<span class="b">'+esc(clk.loneliness.total)+'</span>（最近深度对话 '+esc(clk.loneliness.deep_rounds_recent)+'/50 轮）<br>'+
+        '<span class="k">搁置焦虑：'+esc(clk.goal_anxiety.map(g=>g.goal+' '+g.anxiety).join('；')||'无活跃目标')+
+        '</span><br><span class="k">锚点：'+esc(clk.anchor||'无')+'</span>';
+      const g = await api('/v1/graph/stats');
+      const gr = g.growth_rate_1h || {nodes:0, edges:0};
+      $('graphBox').innerHTML = '节点 <span class="b">'+esc(g.nodes)+'</span> · 边 <span class="b">'+esc(g.edges)+'</span><br><span class="k">'+
+        esc(Object.entries(g.by_type).map(([k,v])=>k+' '+v).join(' · '))+'</span><br>'+
+        '<span class="k">本小时生长：<span class="good">+'+esc(gr.nodes)+'</span> 节点 / +'+esc(gr.edges)+' 边</span>';
+      const goals = await api('/v1/goals');
+      $('goalsBox').innerHTML = goals.goals.length? goals.goals.map(g=>'· '+esc(g.content)+'（进度 '+Math.round(g.progress*100)+'%）').join('<br>') : '<span class="empty">暂无活跃目标</span>';
+    }
+    if(name==='shadow'){
+      const s = await api('/v1/proactive/shadow?k=50');
+      if(!s.shadow.length){ $('shadowBox').innerHTML='<div class="card empty">暂无影子记录——她还没有排练过主动消息。</div>'; return; }
+      $('shadowBox').innerHTML = s.shadow.map(x=>`
+        <div class="card"><div class="shadow-msg">
+          <div class="meta">触发器 <b>${esc(x.trigger_type)}</b> · conf ${esc(x.conf)} · ${esc((x.ts||'').slice(0,16).replace('T',' '))}<br>来源：${esc(x.source_ref||'')}</div>
+          <div>${esc(x.planned_message||'')}</div>
+          <div style="margin-top:8px">
+            ${x.review ? '<span class="tag">已标记：'+esc(x.review==='like'?'喜欢':'会烦')+'</span>' : `
+              <button class="btn small" onclick="review(${x.id},'like')">喜欢</button>
+              <button class="btn ghost small" onclick="review(${x.id},'annoy')">会烦</button>`}
+          </div>
+        </div></div>`).join('');
+    }
+    if(name==='settings'){
+      const p = await api('/v1/persona');
+      $('personaBox').innerHTML = '人格包：<span class="b">'+esc(p.persona_id)+'</span> · 禁语 '+esc(p.no_go_count)+' 条 · 模型补偿：'+esc((p.model_tunings||[]).join(', ')||'无');
+      const prop = await api('/v1/persona/proposals');
+      $('proposalsBox').innerHTML = prop.proposals.length ? prop.proposals.map(x=>`
+        <div class="shadow-msg">
+          <div class="meta">${esc(x.target)}（${esc(x.status)}）· ${esc((x.created_at||'').slice(0,16).replace('T',' '))}</div>
+          <div>建议规则：${esc(x.proposed)}</div>
+          <div class="k">理由：${esc(x.reason||'')}</div>
+          <div style="margin-top:8px">
+            ${x.status==='pending' ? `
+              <button class="btn small" onclick="proposalAct(${x.id},'confirm')">确认（生效）</button>
+              <button class="btn ghost small" onclick="proposalAct(${x.id},'reject')">拒绝</button>` : ''}
+            ${x.status==='confirmed' ? `<button class="btn ghost small" onclick="proposalAct(${x.id},'rollback')">回滚</button>` : ''}
+          </div>
+        </div>`).join('') : '<span class="empty">暂无——她还没提出成长申请</span>';
+      const b = await api('/v1/beliefs');
+      $('beliefsBox').innerHTML = b.beliefs.map(x=>'· '+esc(x.content)).join('<br>');
+      const s = await api('/v1/proactive/settings');
+      $('cfg_enabled').checked = s.proactive_enabled==='true';
+      $('cfg_shadow').checked = s.shadow_mode==='true';
+      $('cfg_budget').value = s.proactive_daily_budget;
+      $('cfg_quiet_start').value = s.quiet_hours_start;
+      $('cfg_quiet_end').value = s.quiet_hours_end;
+    }
+    if(name==='logs'){
+      const l = await api('/v1/logs?lines=500');
+      $('logsBox').textContent = l.lines.join('\n') || '（暂无日志）';
+    }
+    if(name==='life'){
+      try{
+        const r = await api('/v1/health/report');
+        const m = r.metrics||{};
+        const mline = '<br><span class="k">观察指标：插话 24h '+esc(m.interjection_24h??'—')+
+          ' 次 · 主动 24h '+esc(m.proactive_24h??'—')+' 次 · 图生长 1h '+esc(m.graph_grown_1h??'—')+' 个</span>';
+        $('reportBox').innerHTML = (r.ok
+          ? '<span class="good">● 健康</span> <span class="k">（'+esc(r.date)+'，无异常项）</span>'
+          : '<span class="bad">● '+r.issues.length+' 项异常</span><br>'+
+            r.issues.map(i=>'<span class="k">· '+esc(i)+'</span>').join('<br>')) + mline;
+      }catch(e){ $('reportBox').innerHTML='<span class="empty">报告不可用</span>'; }
+      const h = await api('/v1/health/deep');
+      $('healthBox').innerHTML =
+        '状态版本 <span class="b">'+esc(h.state_version)+'</span> · 降级级 <span class="b">'+esc(h.degradation_level)+'</span> · 振荡阻尼 '+(h.oscillation_damping?'<span class="warn">开启</span>':'关')+'<br>'+
+        '<span class="k">budget 1h 波动 '+esc(h.budget_std_1h)+' · p_self 速度 '+esc(h.p_self_velocity)+
+        ' · pred_error 24h 累积 '+esc(h.pred_error_accum_24h)+(h.pred_error_warning?' <span class="bad">⚠ 预警</span>':'')+
+        '<br>最后成功 LLM '+esc(h.last_llm_success_at||'无')+' · 最近检查点 '+esc(h.last_checkpoint?('#'+h.last_checkpoint.id+' v'+h.last_checkpoint.version):'无')+'</span>';
+      const s = await api('/v1/subjective');
+      $('subjBox').innerHTML = s.subjective.top_topic
+        ? ('最感兴趣：<span class="b">'+esc(s.subjective.top_topic)+'</span>（'+esc(s.subjective.interest)+'）')
+        : '<span class="empty">尚未形成稳定兴趣</span>';
+      const l = await api('/v1/life/log?k=30');
+      $('capBox').innerHTML = esc(Object.entries(l.capability_usage).map(([k,v])=>k+' ×'+v).join(' · '))||'<span class="empty">暂无</span>';
+      $('lifeBox').textContent = l.life_log.map(x=>'tick '+x.tick+' · '+x.event+' · '+(x.ts||'').slice(5,19).replace('T',' ')+' · '+(x.detail||'')).join('\n');
+    }
+  }catch(e){ /* 页面元素级容错 */ }
+}
+
+async function review(id, verdict){
+  await api('/v1/proactive/review',{method:'POST',body:JSON.stringify({shadow_id:id,verdict})});
+  loadTab('shadow');
+}
+
+async function proposalAct(id, act){
+  await api('/v1/persona/proposals/'+id+'/'+act,{method:'POST',body:'{}'});
+  loadTab('settings');
+}
+
+$('saveCfg').onclick = async ()=>{
+  await api('/v1/proactive/settings',{method:'POST',body:JSON.stringify({
+    proactive_enabled:$('cfg_enabled').checked,
+    shadow_mode:$('cfg_shadow').checked,
+    proactive_daily_budget:parseInt($('cfg_budget').value||'20'),
+    quiet_hours_start:$('cfg_quiet_start').value||'23:00',
+    quiet_hours_end:$('cfg_quiet_end').value||'08:00'
+  })});
+  $('saveCfg').textContent='已保存 ✓'; setTimeout(()=>$('saveCfg').textContent='保存设置',1500);
+};
+
+$('refreshLogs').onclick=()=>loadTab('logs');
+
+(async ()=>{
+  try{
+    const h = await api('/v1/health');
+    $('headerInfo').textContent='在线 · '+h.model_id+' · Key 已配置';
+  }catch(e){
+    $('headerInfo').textContent='服务未连接';
+    $('statusDot').classList.add('off');
+  }
+  addMsg('sys','她准备好了。说点什么吧。');
+})();
+</script>
+</body>
+</html>

@@ -216,3 +216,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# === 保护规则（她的记忆库/日志/密钥不公开）===
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/logs/
+.env
+.tmp/
+.pipcache/
+

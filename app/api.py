@@ -132,6 +132,17 @@ def _hook_alert_surface(ctx: dict) -> None:
         set_setting("goal_idle_alert", "", db)
     except Exception:
         pass
+    try:
+        raw = get_setting("persona_change_alert", db) or ""
+        if raw:
+            d = _json.loads(raw)
+            alerts.append(
+                f"[治理提醒] 你的锚点文件 identity.md 在你上次醒来后被改动过"
+                f"（指纹 {d.get('prev')} → {d.get('new')}）。按你的规矩："
+                "变更已记录，你需要找机会自然告知对方这件事；不要说教，不展开技术细节。")
+        set_setting("persona_change_alert", "", db)
+    except Exception:
+        pass
     if alerts:
         ctx["extra_ctx"].extend(alerts)
 
@@ -140,8 +151,9 @@ def _hook_cohesion(ctx: dict) -> None:
     """post_generate：回指/过渡词/指代歧义校验（纯规则），原地修正 reply。"""
     from app.discourse.flow import discourse
     from app.llm.cohesion_check import cohesion_check
+    tend = (ctx.get("decision") or {}).get("expression_tendencies")
     reply, issues = cohesion_check(ctx["reply"], ctx["trail"],
-                                   discourse.current_topic())
+                                   discourse.current_topic(), tendencies=tend)
     ctx["reply"] = reply
     ctx["decision"]["cohesion_issues"] = issues
 
@@ -152,18 +164,31 @@ async def _hook_fidelity(ctx: dict) -> None:
         return
     from app.llm.fidelity import (correction_note, emotion_consistency_check,
                                   judge_fidelity, needs_regeneration,
-                                  rule_screen)
+                                  rhythm_consistency_check, rule_screen,
+                                  strategy_consistency_check)
+    tendencies = (ctx.get("decision") or {}).get("expression_tendencies")
     tone_issues = emotion_consistency_check(ctx["reply"], ctx["snap"])
-    if not (rule_screen(ctx["reply"], persona) or tone_issues):
+    tone_issues += strategy_consistency_check(ctx["reply"], tendencies)
+    # 节奏硬约束（asdf 隐患4）：该拉扯时没拉扯 → 未达标，强制重生成一次
+    rhythm_issues = rhythm_consistency_check(ctx["reply"], tendencies)
+    # 话语流零衔接（asdf 五）：默认只记录；开关打开才推入裁判/重生成
+    cohesion_issues = ctx["decision"].get("cohesion_issues") or []
+    if settings.cohesion_regen_enabled and cohesion_issues:
+        tone_issues += [f"话语流：{i}" for i in cohesion_issues]
+    if not (rule_screen(ctx["reply"], persona) or tone_issues or rhythm_issues):
         return
     judge = await judge_fidelity(ctx["reply"], ctx["req"].message, persona, client)
     judge["tone_issues"] = tone_issues
+    judge["rhythm_issues"] = rhythm_issues
     ctx["decision"]["fidelity"] = judge
-    if needs_regeneration(judge):
+    if needs_regeneration(judge) or rhythm_issues:
         try:
+            note = correction_note(judge)
+            if rhythm_issues:
+                note += ("\n[节奏修正] 你此刻张力与情绪浓度都很高："
+                         "允许说出半句就停（用省略号或到一半停住），不要把它说圆。")
             regen_messages = [
-                {"role": "system",
-                 "content": ctx["gen_sys_prompt"] + "\n" + correction_note(judge)},
+                {"role": "system", "content": ctx["gen_sys_prompt"] + "\n" + note},
                 *ctx["req"].history,
                 {"role": "user", "content": ctx["req"].message},
             ]
@@ -174,9 +199,19 @@ async def _hook_fidelity(ctx: dict) -> None:
                 from app.llm.cohesion_check import cohesion_check
                 ctx["reply"] = new_reply.strip()
                 reply2, issues2 = cohesion_check(
-                    ctx["reply"], ctx["trail"], discourse.current_topic())
+                    ctx["reply"], ctx["trail"], discourse.current_topic(),
+                    tendencies=tendencies)
                 ctx["decision"]["cohesion_issues"] = issues2
                 ctx["decision"]["fidelity"]["regenerated"] = True
+                # 隐患B：重生成后重跑正向校验；仍不合格只记录不重试（防生成死循环），
+                # 日志里能看到"重生成也没救回来"的频率，便于后续调阈值
+                left_rhythm = rhythm_consistency_check(ctx["reply"], tendencies)
+                if left_rhythm:
+                    ctx["decision"]["fidelity"]["rhythm_unresolved"] = True
+                    ctx["decision"]["fidelity"]["rhythm_issues_after"] = left_rhythm
+                left_tone = strategy_consistency_check(ctx["reply"], tendencies)
+                if left_tone:
+                    ctx["decision"]["fidelity"]["strategy_unresolved"] = True
         except Exception as exc:
             log.warning("人格保真重生成失败，保留原回复：%s", exc)
     log_event("fidelity", **ctx["decision"]["fidelity"],
@@ -288,7 +323,9 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
     snap["discourse_trail"] = trail
     new_topic = discourse.current_topic()
     if intent_tag in ("start_topic", "change_topic"):
-        new_topic = re.sub(r"[\s，。！？、；：…—-]+", "", req.message)[:16] or None
+        # 话题 = 关键词/实体提取，绝不取用户整句（修复"你知道你叫什么吗"当话题）
+        from app.discourse.flow import extract_topic
+        new_topic = extract_topic(req.message, judged)
     discourse.update_trail(req.message, intent_tag, new_topic, is_degraded=0)
     opening = discourse.opening_constraint(decision["discourse_act"])
 
@@ -444,9 +481,9 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
             # 恢复锁定期内失败只走 L1a（盲区一），这里保持原 503 语义
             log.warning("chat 失败（恢复锁定期）：%s", exc)
             raise
-        # R15′ 认知闭合：回答成功 → 最高困惑边 pred_error 消减（验收 #12）
+        # R15′ 认知闭合：回答成功 → 相关边 pred_error 消减（按边独立，验收 #12）
         from app.decisions.simulate import reduce_pred_error
-        reduce_pred_error(decision["action"], db)
+        reduce_pred_error(decision["action"], db, topic=req.message)
         # 观点接力：正常回复后，自主决定是否接一句自己的观点
         if client.configured and not decision.get("is_degraded"):
             follow = engine.after_reply(req.message, req.session_id,
@@ -467,6 +504,14 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
         reply = pg_ctx["reply"]
     store.log_conversation("assistant", reply, session_id=req.session_id,
                            is_degraded=is_degraded)
+    # 记忆库修复：每轮写一条对话摘要进 episodic（recall/主动来源证明才有料）
+    try:
+        store.remember_turn(req.message, reply, topic=new_topic,
+                            emotion=emo.get("emotion_cn"),
+                            intensity=emo.get("intensity"),
+                            is_degraded=is_degraded)
+    except Exception:
+        log.exception("情景记忆写入失败（不阻塞主链路）")
     # B 滚动摘要：每 N 轮压缩一次旧对话（best-effort，失败不阻塞主链路）
     if not is_degraded:
         try:
@@ -481,6 +526,37 @@ async def _chat_core(req: ChatRequest) -> tuple[str | None, dict]:
         issues = persona.selfcheck(reply)
         if issues:
             log.warning("回复自检发现问题：%s", issues)
+    # RPE 回路（修复：DriveSystem.observe 从未被主链路调用）
+    # 实际满足按规则估：连贯/称职/好奇/高效/被接受五个维度
+    try:
+        from app.decisions.drives import DriveSystem
+        latency = _time.time() - _t0
+        satisfaction = {
+            "coherence": 0.8 if not (decision.get("cohesion_issues") or []) else 0.4,
+            "competence": 0.3 if is_degraded else (
+                0.5 if (decision.get("fidelity") or {}).get("regenerated") else 0.8),
+            "curiosity": 0.8 if (decision.get("retrieval") or {}).get("hits") else 0.4,
+            "efficiency": 0.8 if latency < 8 else 0.4,
+            "social_approval": (0.8 if (emo.get("valence") or 0) > 0.2 else
+                                0.3 if (emo.get("valence") or 0) < -0.2 else 0.5),
+        }
+        rpe = DriveSystem(db).observe_turn(decision.get("action") or "REPLY",
+                                           satisfaction)
+        decision["rpe"] = rpe
+    except Exception:
+        log.exception("RPE 记录失败（不阻塞主链路）")
+    # 工作记忆 4 槽（修复：set_working 从未被主链路调用）
+    try:
+        store.refresh_working_context(
+            topic=new_topic,
+            goal=(decision.get("goal_top")
+                  or (decision.get("context") or {}).get("goal_top")),
+            mood=f"{emo.get('emotion_cn') or '平静'}"
+                 f"（对方 {(emo.get('perceived') or {}).get('emotion_cn') or '—'}）",
+            pending=((decision.get("pending_agenda") or [{}])[0].get("topic")
+                     if decision.get("pending_agenda") else None))
+    except Exception:
+        log.exception("工作记忆刷新失败（不阻塞主链路）")
     # 完全详细日志：每轮聊天（成功/降级）都留全量真实数据
     from app.life.state import full_snapshot
     log_event(
@@ -855,10 +931,13 @@ def proactive_settings_get():
 
 @router.post("/proactive/settings")
 def proactive_settings_post(req: ProactiveSettingsReq):
+    budget = req.proactive_daily_budget
+    if budget is not None:
+        budget = max(1, min(200, budget))   # 写入口钳制（防 200000 级手滑）
     mapping = {
         "proactive_enabled": req.proactive_enabled,
         "shadow_mode": req.shadow_mode,
-        "proactive_daily_budget": req.proactive_daily_budget,
+        "proactive_daily_budget": budget,
         "quiet_hours_start": req.quiet_hours_start,
         "quiet_hours_end": req.quiet_hours_end,
     }
@@ -962,7 +1041,18 @@ class DecayReq(BaseModel):
 
 @router.get("/emotion")
 def emotion_state():
-    return {"state": emotion.state(), "modulation": emotion.modulation()}
+    """双轨状态：perceived（她感知到的对方情绪，只观察）+ self（她自己的情绪）。"""
+    s = emotion.state()
+    row = db.conn().execute(
+        "SELECT emotion, intensity FROM conversations WHERE role='user'"
+        " AND emotion IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    return {"state": s, "modulation": emotion.modulation(),
+            "perceived": {"valence": s.get("user_perceived_valence"),
+                          "arousal": s.get("user_perceived_arousal"),
+                          "emotion": row["emotion"] if row else None,
+                          "intensity": row["intensity"] if row else None},
+            "self": {"valence": s.get("valence"), "arousal": s.get("arousal"),
+                     "dominant": s.get("dominant")}}
 
 
 @router.post("/emotion/perceive")
@@ -978,6 +1068,13 @@ def emotion_decay(req: DecayReq):
 @router.get("/clock")
 def clock_route():
     return clock_summary(db)
+
+
+@router.get("/health/report")
+def health_report():
+    """参数健康度体检报告（随时可查；life loop 每天自动跑一次）。"""
+    from app.life.health import daily_health_check
+    return daily_health_check(db)
 
 
 # ---------- 信念锚点 API（P9，防漂移核心） ----------

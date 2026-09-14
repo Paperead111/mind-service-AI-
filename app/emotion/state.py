@@ -42,6 +42,9 @@ VALENCE = {"joy": 0.8, "anticipation": 0.5, "trust": 0.6, "surprise": 0.1,
 AROUSAL = {"joy": 0.7, "anger": 0.9, "fear": 0.8, "surprise": 0.9,
            "anticipation": 0.6, "sadness": 0.3, "disgust": 0.5, "trust": 0.2}
 
+# 各维基线（判定"主导情绪"时按超出基线的显著度比较；trust 基线高，天然值不算显著）
+DIM_BASELINE = {"trust": 0.5}
+
 DECAY_RATE = 0.15
 
 # ---------- 自身情绪动力学参数（分离版） ----------
@@ -50,6 +53,7 @@ BETA_BASELINE = 0.05     # 向人格基线回归的拉力
 BASELINE_VALENCE = 0.15  # 人格基线：默认温暖、偏正、平静
 BASELINE_AROUSAL = 0.4
 MAX_SELF_DELTA = 0.12    # 惯性/阻尼：单次自身情绪变化速度上限
+MAX_DIM_DELTA = 0.12     # 8 维单次变化上限（与 valence/arousal 同轨，修复双轨错位）
 
 # 安抚响应映射（8 情绪全覆盖）
 SOOTHE = {"sadness": "陪伴：在就行，不急着讲道理",
@@ -128,6 +132,9 @@ class EmotionSystem:
         """
         d = detected or detect(text)
         if d["emotion"] is None:
+            # 中性输入：8 维向 0 回归 + 自身 valence/arousal 向基线微回归
+            # （修复：旧代码直接 return，8 维停在原地——"她已经不难过了，UI 还显示悲伤"）
+            self._neutral_regress()
             s = self.state()
             return {**d, "modulation": self.modulation(), "soothe": None,
                     "perceived": {"valence": s["user_perceived_valence"],
@@ -188,12 +195,86 @@ class EmotionSystem:
         self_a = round(max(0.0, min(1.0, self_a)), 3)
         # 8 维：向感知情绪靠拢（0.6 混合自带惯性；8 维是她的真实体验，
         # 不受 budget 门控——门控只作用于 valence/arousal 的跟随幅度）
+        # 8 维：向感知情绪靠拢。与 valence/arousal 同轨：同样受 g 门控 + 同样限幅，
+        # 修复"主导情绪快跟随（0.6 无门控）、效价慢跟随（±0.12 门控）"的双轨速度不一致
+        # ——否则会出现"主导情绪：悲伤"但效价还在 0.077 的错位显示。
         target = min(1.0, intensity / 100)
-        new_val = round(s[emotion] + (target - s[emotion]) * 0.6, 3)
+        blended = s[emotion] + (target - s[emotion]) * 0.6 * g
+        new_val = round(self._limit_delta(s[emotion], blended, MAX_DIM_DELTA), 3)
+        # 关系状态量（asdf 批4）：跟自身情绪同频，复用同一个门控 g——
+        # 只有她真的被触动了，关系状态才动（用户输入不直接改写）
+        rel = self._evolve_relational(s, perceived_v, intensity, g, raw_v=valence)
         conn.execute(
             f"UPDATE emotion_state SET {emotion}=?, valence=?, arousal=?,"
-            " user_perceived_valence=?, user_perceived_arousal=?, updated_at=? WHERE id=1",
-            (new_val, self_v, self_a, perceived_v, perceived_a, _now()))
+            " user_perceived_valence=?, user_perceived_arousal=?,"
+            " attachment=?, security=?, vulnerability=?, defense_activation=?,"
+            " updated_at=? WHERE id=1",
+            (new_val, self_v, self_a, perceived_v, perceived_a,
+             rel["attachment"], rel["security"], rel["vulnerability"],
+             rel["defense_activation"], _now()))
+        conn.commit()
+        self._refresh_dominant()
+        return self.state()
+
+    def _evolve_relational(self, s: dict, perceived_v: float, intensity: float,
+                           g: float, raw_v: float | None = None) -> dict:
+        """关系状态演化（asdf 批4 + 隐患修复）：
+        - attachment 变化极慢，且**看方向**：正面才加深、负面微降（对偶）
+          ——修复"对方越激烈攻击、她依恋越深"的反向激励
+        - 方向取**当前轮原始 valence**（不是感知层的 0.3 惯性混合值）：
+          感知层有 1~2 轮滞后，依恋方向不该跟着滞后
+        - 用户负面情绪强 → vulnerability 微升；正面 → security 微升
+        - defense 由 security/vulnerability 联合决定
+        """
+        direction_v = perceived_v if raw_v is None else raw_v
+        att = float(s.get("attachment", 0.5))
+        if (intensity or 0) >= 40:
+            if direction_v > 0.2:
+                att += 0.01 * g          # 正面互动 → 依恋微升
+            elif direction_v < -0.2:
+                att -= 0.01 * g          # 负面/攻击 → 依恋微降（不加深）
+        vuln = (float(s.get("vulnerability", 0.3)) + 0.05 * g * max(0.0, -perceived_v)
+                - 0.02 * g)
+        sec = (float(s.get("security", 0.6)) + 0.04 * g * max(0.0, perceived_v)
+               - 0.03 * g * abs(perceived_v - 0.2))
+        vuln = max(0.0, min(1.0, vuln))
+        sec = max(0.0, min(1.0, sec))
+        defense = max(0.0, min(1.0, (0.7 - sec) * 1.5 + vuln * 0.5 - 0.3))
+        return {"attachment": round(max(0.0, min(1.0, att)), 4),
+                "security": round(sec, 4), "vulnerability": round(vuln, 4),
+                "defense_activation": round(defense, 4)}
+
+    def relational_regression(self) -> dict:
+        """每 tick 关系状态向中性回归（asdf 批4）：
+        attachment 不衰减（依恋一旦形成不会消失），其余三项回归/消解。"""
+        conn = self.db.conn()
+        s = self.state()
+        sec = s["security"] + 0.02 * (0.6 - s["security"])
+        vuln = s["vulnerability"] + 0.03 * (0.3 - s["vulnerability"])
+        defense = s["defense_activation"] * 0.98
+        conn.execute(
+            "UPDATE emotion_state SET security=?, vulnerability=?,"
+            " defense_activation=? WHERE id=1",
+            (round(sec, 4), round(vuln, 4), round(defense, 4)))
+        conn.commit()
+        return {"security": round(sec, 4), "vulnerability": round(vuln, 4),
+                "defense_activation": round(defense, 4)}
+
+    def _neutral_regress(self) -> dict:
+        """中性输入（detect 无情绪）：8 维 ×(1−DECAY_RATE) 向 0 回归，
+        valence/arousal 按 β 向基线回归——与自身动力学的 β 项对称。
+
+        没有这一步，快节奏对话里"她已经不难过了，UI 还显示悲伤"会滞留一整轮（60 秒 tick 才衰减）。
+        """
+        conn = self.db.conn()
+        s = self.state()
+        factor = 1 - DECAY_RATE
+        sets = ", ".join(f"{k}=ROUND({k}*{factor},4)" for k in EMOTIONS)
+        self_v = round(s["valence"] + BETA_BASELINE * (BASELINE_VALENCE - s["valence"]), 4)
+        self_a = round(s["arousal"] + BETA_BASELINE * (BASELINE_AROUSAL - s["arousal"]), 4)
+        conn.execute(
+            f"UPDATE emotion_state SET {sets}, valence=?, arousal=?, updated_at=?"
+            " WHERE id=1", (self_v, self_a, _now()))
         conn.commit()
         self._refresh_dominant()
         return self.state()
@@ -219,11 +300,16 @@ class EmotionSystem:
         return current + delta
 
     def _refresh_dominant(self) -> None:
+        """主导情绪 = 相对各自基线最显著的那一维。
+
+        修复：trust 基线是 0.5（其它维 0），直接取 max 会让"信任"天然常驻主导；
+        改为按「当前值 − 该维基线」判定显著度，基线之上的才算数。
+        """
         conn = self.db.conn()
         s = self.state()
-        vals = {k: s[k] for k in EMOTIONS}
-        top = max(vals, key=vals.get)
-        dominant = EMOTION_CN[top] if vals[top] > 0.15 else "平静"
+        salience = {k: s[k] - DIM_BASELINE.get(k, 0.0) for k in EMOTIONS}
+        top = max(salience, key=salience.get)
+        dominant = EMOTION_CN[top] if salience[top] > 0.15 else "平静"
         conn.execute("UPDATE emotion_state SET dominant=? WHERE id=1", (dominant,))
         conn.commit()
 

@@ -58,12 +58,12 @@ def _validate(content: dict) -> dict | None:
 
 
 def _rules(user_text: str, database: Database | None = None) -> dict:
-    """规则回退：情绪=关键词检测；意图=话语流规则；话题=文本截断。"""
+    """规则回退：情绪=关键词检测；意图=话语流规则；话题=实体提取（不取整句）。"""
     d = detect(user_text)
-    from app.discourse.flow import DiscourseFlow
+    from app.discourse.flow import DiscourseFlow, extract_topic
     flow = DiscourseFlow(database)
     intent = flow.classify_intent(user_text)
-    topic = user_text.strip()[:8] or None
+    topic = extract_topic(user_text)
     return {"intent": intent, "emotion": d["emotion"], "topic": topic,
             "confidence": 0.5}
 

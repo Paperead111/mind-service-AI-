@@ -63,7 +63,9 @@ class TestState(EmotionTestCase):
     def test_perceive_updates_state(self):
         result = self.emotion.perceive("我特别害怕")
         s = self.emotion.state()
-        self.assertGreater(s["fear"], 0.2)
+        # 双轨对齐后：8 维单轮变化同样受 g 门控 + ±0.12 限幅（不再一轮跳到 0.4）
+        self.assertGreater(s["fear"], 0.1)
+        self.assertLess(s["fear"], 0.2)
         self.assertLess(s["valence"], 0)
         self.assertEqual(result["emotion"], "fear")
 
@@ -75,19 +77,28 @@ class TestState(EmotionTestCase):
         self.assertLess(after, before)
 
     def test_modulation_fear_vs_trust(self):
-        for _ in range(5):
-            self.emotion.perceive("我特别特别害怕！")
+        # 恐惧高 → 风险倍率上升 + 元认知冻结（直接置值，避免依赖跟随速度）
+        self.emotion.state()
+        self.db.conn().execute("UPDATE emotion_state SET fear=0.9 WHERE id=1")
+        self.db.conn().commit()
         mod = self.emotion.modulation()
         self.assertGreater(mod["risk_multiplier"], 1.0)
         self.assertTrue(mod["meta_freeze"])  # 恐惧>0.8 → 元认知冻结
         # 信任高 → 注意力扩容、风险宽松
-        db2_emotion = None
         self.db.conn().execute(
             "UPDATE emotion_state SET fear=0, trust=0.8 WHERE id=1")
         self.db.conn().commit()
         mod2 = self.emotion.modulation()
         self.assertGreaterEqual(mod2["foa_capacity"], 5.0)
         self.assertLess(mod2["risk_multiplier"], 1.0)
+
+    def test_repeated_fear_raises_fear_without_outrunning_valence(self):
+        """连续强恐惧：8 维稳步上升，效价同步转负（两轨不再各走各的）。"""
+        for _ in range(5):
+            self.emotion.perceive("我特别特别害怕！")
+        s = self.emotion.state()
+        self.assertGreater(s["fear"], 0.4)
+        self.assertLess(s["valence"], -0.15)
 
     def test_soothe_after_three_negative(self):
         for msg in ("我很难过", "好害怕", "太生气了"):

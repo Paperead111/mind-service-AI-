@@ -170,10 +170,13 @@ class TestChain(ProactiveTestCase):
         self.assertEqual(summary["shadowed"], 0)
 
     async def test_user_in_conversation_skip(self):
+        """用户在对话中 → 不走外部主动链，改走插话分支（asdf 批2 行为变更）。"""
         set_setting("last_user_message_at",
                     iso(NOW - timedelta(seconds=60)), self.db)
         summary = await self.engine.run(now=NOW, compose=ok_compose)
-        self.assertIn("正在对话", summary["skipped"])
+        self.assertEqual(summary["evaluated"], 0)        # 触发器评估未跑
+        self.assertEqual(summary["interjected"], 0)      # 没有插话素材 → 不插
+        self.assertIn("插话", summary["skipped"])
 
     async def test_disabled_skip(self):
         set_setting("proactive_enabled", "false", self.db)

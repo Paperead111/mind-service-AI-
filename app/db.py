@@ -246,6 +246,12 @@ CREATE TABLE IF NOT EXISTS emotion_state (
   anticipation REAL NOT NULL DEFAULT 0.0,
   trust REAL NOT NULL DEFAULT 0.5,
   dominant TEXT NOT NULL DEFAULT '平静',
+  user_perceived_valence REAL NOT NULL DEFAULT 0.0,
+  user_perceived_arousal REAL NOT NULL DEFAULT 0.4,
+  attachment REAL NOT NULL DEFAULT 0.5,
+  security REAL NOT NULL DEFAULT 0.6,
+  vulnerability REAL NOT NULL DEFAULT 0.3,
+  defense_activation REAL NOT NULL DEFAULT 0.0,
   updated_at TEXT NOT NULL
 );
 
@@ -467,6 +473,13 @@ class Database:
             conn.execute(
                 "ALTER TABLE emotion_state ADD COLUMN user_perceived_arousal"
                 " REAL NOT NULL DEFAULT 0.4")
+        # 关系状态量（asdf 批4 策略融合）：情绪动力学的一部分，挂在 emotion_state 上
+        for col, default in (("attachment", 0.5), ("security", 0.6),
+                             ("vulnerability", 0.3), ("defense_activation", 0.0)):
+            if col not in cols:
+                conn.execute(
+                    f"ALTER TABLE emotion_state ADD COLUMN {col}"
+                    f" REAL NOT NULL DEFAULT {default}")
 
     def _seed(self) -> None:
         """默认设置 + 触发器初始置信度 + R0 初始认知边（只插入一次）。"""

@@ -46,6 +46,10 @@ PE_GAIN_FACTOR = {   # G 计算里各动作"预期消解困惑"的系数
 PE_ACCUMULATE = 0.05   # 未知领域提问 → 最高困惑边 pred_error 累积量
 RISK_WEIGHT = 1.0
 
+# 认知效用基线：冷启动时 pe3 下限（防"困惑项被消减到零 → 认知项只剩 0"）。
+# 种子边 0.3 与此同量级——即使没有任何困惑边，思考项也不会被代谢项完全压死。
+PE_FLOOR = 0.25
+
 KAPPA_DEFAULT = 0.2
 KAPPA_PENDING = 0.4
 KAPPA_DAMPING = 0.1
@@ -81,10 +85,10 @@ def est_goal_progress(action: str, database: Database | None = None) -> float:
 
 
 def pe3_of(state: dict | None) -> float:
-    """快照里的 Σ(最高 3 边 pred_error)。"""
+    """快照里的 Σ(最高 3 边 pred_error)；低于基线按基线计（认知效用不归零）。"""
     if state and state.get("pe3") is not None:
-        return float(state["pe3"])
-    return 0.0
+        return max(PE_FLOOR, float(state["pe3"]))
+    return PE_FLOOR
 
 
 def est_pe_gain(action: str, state: dict | None) -> float:
@@ -126,15 +130,31 @@ def expected_free_energy(action: str, hypotheses: list[dict],
                          state: dict | None = None,
                          familiarity: float = 1.0,
                          kappa: float = KAPPA_DEFAULT,
-                         damping: bool = False) -> dict:
-    """v4.1 全项 G + 各分量明细（完全详细日志用）。"""
+                         damping: bool = False,
+                         hooks: dict | None = None) -> dict:
+    """v4.1 全项 G + 各分量明细（完全详细日志用）。
+
+    hooks：情境钩子 {question, unknown, pending}——候选集里常驻反问/查证，
+    但它们的认知效用只在情境成立时给满（没钩子时 ≈ reply 的效用），
+    这样 G 每轮都有选择空间，而反问/查证只在真值得时胜出。
+    """
     from app.life.homeostasis import metabolic_term
+    hooks = hooks or {}
     b = float((state or {}).get("budget", 0.7))
-    goal = est_goal_progress(action, database)
+    base = BASE_UTILITY.get(action, 0.01)
+    pe_factor = PE_GAIN_FACTOR.get(action, 0.05)
+    if action == "counter_ask" and not (hooks.get("question") or hooks.get("pending")):
+        base = BASE_UTILITY["reply"]
+        pe_factor = PE_GAIN_FACTOR["reply"]
+    if action == "lookup" and not hooks.get("unknown"):
+        base = BASE_UTILITY["reply"]
+        pe_factor = PE_GAIN_FACTOR["reply"]
+    # 目标推进 = 目标栈项 + 情境化基础效用（冷启动时反查/查证仍能按预期胜出）
+    goal = est_goal_progress(action, database) - BASE_UTILITY.get(action, 0.01) + base
     subj = (state or {}).get("subjective") or {}
     interest = float(subj.get("interest", 0.0))
     fam_interest = familiarity * interest          # R2 接入前 = 0
-    pe = kappa * est_pe_gain(action, state)
+    pe = kappa * pe_factor * pe3_of(state)
     risk = est_risk(action, database)
     metabolic = metabolic_term(action, b)
     g = -(goal + fam_interest + pe) + RISK_WEIGHT * risk + metabolic
@@ -148,12 +168,13 @@ def pick_action(candidates: list[str], hypotheses: list[dict],
                 state: dict | None = None,
                 familiarity: float = 1.0,
                 kappa: float = KAPPA_DEFAULT,
-                damping: bool = False) -> tuple[str, float, dict]:
+                damping: bool = False,
+                hooks: dict | None = None) -> tuple[str, float, dict]:
     """argmin G：返回 (动作, G, 各分量明细)。"""
     best, best_g, best_detail, all_detail = None, float("inf"), {}, []
     for a in candidates:
         d = expected_free_energy(a, hypotheses, database, state, familiarity,
-                                 kappa, damping)
+                                 kappa, damping, hooks=hooks)
         all_detail.append({**d, "action": a})
         if d["G"] < best_g:
             best, best_g, best_detail = a, d["G"], d
@@ -164,40 +185,77 @@ def pick_action(candidates: list[str], hypotheses: list[dict],
 
 # ---------- R15′ 认知闭合：pred_error 累积/消减/归一化 ----------
 
-def accumulate_pred_error(database: Database | None = None) -> float:
-    """未知领域提问 → 最高困惑边 pred_error += 0.05（钳 1.0）。"""
+def _topic_edges(topic: str | None, database: Database) -> list:
+    """按话题匹配相关边（原本只动"全图最高那条"→ 现在每条边有自己的历史）。
+
+    匹配用内容词（去功能字后的 2~4 字词），因为节点名带 concept: 前缀，
+    整串 jaccard 会被前缀稀释。
+    """
+    if not topic:
+        return []
+    from app.memory.recall import content_terms, jaccard
+    terms = content_terms(topic, 2, 4)
+    rows = database.conn().execute(
+        "SELECT id, src, dst, relation, pred_error FROM graph_edges").fetchall()
+    hits = []
+    for r in rows:
+        names = f"{r['src']} {r['dst']}"
+        if any(t in r["src"] or t in r["dst"] for t in terms) \
+                or jaccard(topic, names) >= 0.15:
+            hits.append(r)
+    return hits[:3]
+
+
+def accumulate_pred_error(database: Database | None = None,
+                          topic: str | None = None) -> float:
+    """未知领域提问 → 相关边 pred_error += 0.05（钳 1.0）。
+
+    topic 能匹配到边 → 只动这些边（每条边独立历史）；匹配不到 → 回退最高边。
+    """
     dbx = database or db
-    row = dbx.conn().execute(
-        "SELECT id, pred_error FROM graph_edges ORDER BY pred_error DESC LIMIT 1"
-    ).fetchone()
-    if row is None:
+    rows = _topic_edges(topic, dbx)
+    if not rows:
+        row = dbx.conn().execute(
+            "SELECT id, src, dst, pred_error FROM graph_edges"
+            " ORDER BY pred_error DESC LIMIT 1").fetchone()
+        rows = [row] if row is not None else []
+    if not rows:
         return 0.0
-    new = round(min(1.0, (row["pred_error"] or 0.0) + PE_ACCUMULATE), 4)
-    dbx.conn().execute("UPDATE graph_edges SET pred_error=? WHERE id=?", (new, row["id"]))
-    dbx.conn().commit()
-    # R20′ 健康预警账本：归一化前的 24h 累积增量
+    new = 0.0
     from app.life.maintenance import note_pe_accum
-    note_pe_accum(row["id"], PE_ACCUMULATE, dbx)
-    log_event("pe_accumulate", edge_id=row["id"], before=row["pred_error"],
-              after=new, msg=f"pred_error 累积：最高困惑边 {row['pred_error']} → {new}")
+    for row in rows:
+        new = round(min(1.0, (row["pred_error"] or 0.0) + PE_ACCUMULATE), 4)
+        dbx.conn().execute("UPDATE graph_edges SET pred_error=? WHERE id=?",
+                           (new, row["id"]))
+        # R20′ 健康预警账本：归一化前的 24h 累积增量
+        note_pe_accum(row["id"], PE_ACCUMULATE, dbx)
+    dbx.conn().commit()
+    log_event("pe_accumulate", edges=len(rows), topic=(topic or "")[:20], after=new,
+              msg=f"pred_error 累积：{len(rows)} 条相关边 → {new}")
     return new
 
 
-def reduce_pred_error(action: str, database: Database | None = None) -> float:
-    """回答成功 → 最高困惑边 pred_error ×(1−系数)（钳 ≥0）。"""
+def reduce_pred_error(action: str, database: Database | None = None,
+                      topic: str | None = None) -> float:
+    """回答成功 → 相关边 pred_error ×(1−系数)（钳 ≥0）；匹配不到回退最高边。"""
     dbx = database or db
-    row = dbx.conn().execute(
-        "SELECT id, pred_error FROM graph_edges ORDER BY pred_error DESC LIMIT 1"
-    ).fetchone()
-    if row is None or (row["pred_error"] or 0.0) <= 0:
-        return 0.0
+    rows = _topic_edges(topic, dbx)
+    if not rows:
+        row = dbx.conn().execute(
+            "SELECT id, src, dst, pred_error FROM graph_edges"
+            " ORDER BY pred_error DESC LIMIT 1").fetchone()
+        rows = [row] if row is not None else []
     factor = PE_REDUCE.get(action, 0.05)
-    new = round(max(0.0, (row["pred_error"] or 0.0) * (1 - factor)), 4)
-    dbx.conn().execute("UPDATE graph_edges SET pred_error=? WHERE id=?", (new, row["id"]))
+    new = 0.0
+    for row in rows:
+        if (row["pred_error"] or 0.0) <= 0:
+            continue
+        new = round(max(0.0, (row["pred_error"] or 0.0) * (1 - factor)), 4)
+        dbx.conn().execute("UPDATE graph_edges SET pred_error=? WHERE id=?",
+                           (new, row["id"]))
     dbx.conn().commit()
-    log_event("pe_reduce", action=action, factor=factor,
-              before=row["pred_error"], after=new,
-              msg=f"pred_error 消减：{action} ×{1 - factor} → {new}")
+    log_event("pe_reduce", action=action, factor=factor, edges=len(rows), after=new,
+              msg=f"pred_error 消减：{len(rows)} 条相关边 ×{1 - factor}")
     return new
 
 

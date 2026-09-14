@@ -33,33 +33,99 @@ def build_weighted_context(*, persona_prompt: str, recent_turns: list[str],
                            extra_ctx: list[str],
                            params_block: str, opening: str | None,
                            skill_hints: list[str], summary_text: str | None) -> str:
-    """按权重分层拼装系统提示词。返回完整 sys_prompt。"""
-    parts: list[str] = []
+    """按权重分层拼装系统提示词；超预算时从低权重层开始裁剪（M-2）。"""
     if settings.weighted_context_enabled:
-        parts.append("[权重1.0·人格核心]\n" + persona_prompt)
+        parts: list[tuple[str, str, int]] = [
+            ("persona", "[权重1.0·人格核心]\n" + persona_prompt, 0),
+        ]
         if summary_text:
-            parts.append("[权重0.3·会话摘要] 以下是你们较早对话的压缩记忆，"
-                         "只在相关时轻轻使用：\n" + summary_text)
+            parts.append(("summary", "[权重0.3·会话摘要] 以下是你们较早对话的压缩记忆，"
+                          "只在相关时轻轻使用：\n" + summary_text, 4))
         if memory_block_text:
-            parts.append(memory_block_text)
+            parts.append(("memory", memory_block_text, 2))
         if extra_ctx:
-            parts.append("[权重0.7·上下文]\n" + "\n".join(extra_ctx))
+            parts.append(("extra", "[权重0.7·上下文]\n" + "\n".join(extra_ctx), 5))
         if recent_turns:
-            parts.append("[权重0.9·近期对话]\n" + "\n".join(recent_turns))
+            parts.append(("recent", "[权重0.9·近期对话]\n" + "\n".join(recent_turns), 3))
     else:
-        parts.append(persona_prompt)
+        parts = [("persona", persona_prompt, 0)]
         if memory_block_text:
-            parts.append(memory_block_text.replace("[权重0.7·记忆检索] ", ""))
+            parts.append(("memory", memory_block_text.replace("[权重0.7·记忆检索] ", ""), 2))
         if extra_ctx:
-            parts.append("[上下文]\n" + "\n".join(extra_ctx))
+            parts.append(("extra", "[上下文]\n" + "\n".join(extra_ctx), 5))
         if recent_turns:
-            parts.append("\n".join(recent_turns))
-    parts.append(params_block)
+            parts.append(("recent", "\n".join(recent_turns), 3))
+    parts.append(("params", params_block, 1))
     if opening:
-        parts.append("[开口约束] " + opening)
-    for h in skill_hints:
-        parts.append(h)
-    return "\n\n".join(p for p in parts if p)
+        parts.append(("opening", "[开口约束] " + opening, 1))
+    for i, h in enumerate(skill_hints):
+        parts.append((f"skill_hint_{i}", h, 6))
+    if settings.context_budget_enabled:
+        parts = _trim_to_budget(parts, settings.context_budget_chars)
+    return "\n\n".join(t for _, t, _ in parts if t)
+
+
+def _trim_to_budget(parts: list[tuple[str, str, int]], budget: int
+                    ) -> list[tuple[str, str, int]]:
+    """M-2 预算裁剪：总长超预算时按权重从低到高逐层压缩，人格核心永不裁剪。
+
+    顺序：技能提示 → extra 上下文 → 摘要 → 近期对话 → 记忆块 → 参数块。
+    裁剪发生即写 life_log（context_budget 事件），保证「压缩生效」可对账。
+    """
+    total = sum(len(t) for _, t, _ in parts)
+    if total <= budget:
+        return parts
+    before = total
+
+    def _refresh():
+        return sum(len(t) for _, t, _ in parts)
+
+    # 1) skill_hint：先各截到 600 字，仍超则整层丢弃
+    hints = [(k, t) for k, t, _ in parts if k.startswith("skill_hint")]
+    if hints:
+        parts = [(k, (t[:600] if k.startswith("skill_hint") else t), p)
+                 for k, t, p in parts]
+        if _refresh() > budget:
+            parts = [(k, t, p) for k, t, p in parts if not k.startswith("skill_hint")]
+    # 2) extra：逐条截到 100 字，仍超则整层丢弃
+    if _refresh() > budget:
+        parts = [(k, (t[:240] if k == "extra" else t), p)
+                 for k, t, p in parts]
+        if _refresh() > budget:
+            parts = [(k, t, p) for k, t, p in parts if k != "extra"]
+    # 3) summary：截到 200 字，仍超则丢弃
+    if _refresh() > budget:
+        parts = [(k, (t[:300] if k == "summary" else t), p)
+                 for k, t, p in parts]
+        if _refresh() > budget:
+            parts = [(k, t, p) for k, t, p in parts if k != "summary"]
+    # 4) recent：只保留最后 2 行，仍超则丢弃
+    if _refresh() > budget:
+        def _slim_recent(t: str) -> str:
+            lines = t.splitlines()
+            return "\n".join(lines[:1] + lines[-2:]) if len(lines) > 3 else t
+        parts = [(k, (_slim_recent(t) if k == "recent" else t), p)
+                 for k, t, p in parts]
+        if _refresh() > budget:
+            parts = [(k, t, p) for k, t, p in parts if k != "recent"]
+    # 5) memory：截到 200 字
+    if _refresh() > budget:
+        parts = [(k, (t[:300] if k == "memory" else t), p)
+                 for k, t, p in parts]
+    # 6) 保底：除人格核心外按剩余预算均分硬截（预算必然收敛）
+    if _refresh() > budget:
+        persona_len = sum(len(t) for k, t, _ in parts if k == "persona")
+        others = [(k, t, p) for k, t, p in parts if k != "persona"]
+        cap = max(0, (budget - persona_len) // max(1, len(others)))
+        parts = [(k, (t if k == "persona" else t[:cap]), p)
+                 for k, t, p in parts]
+        parts = [(k, t, p) for k, t, p in parts if t or k == "persona"]
+    after = _refresh()
+    log_event("context_budget", before=before, after=after, budget=budget,
+              kept=[k for k, _, _ in parts],
+              msg=(f"上下文预算裁剪：{before} → {after} 字"
+                   f"（预算 {budget}，人格核心未动）"))
+    return parts
 
 
 def recent_turn_block(database: Database | None = None, n: int = 6) -> list[str]:
