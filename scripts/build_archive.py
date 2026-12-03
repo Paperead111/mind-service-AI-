@@ -286,7 +286,7 @@ META = {
     "scripts/acc_final.py": {"作用": "#8 分组均值 + #29 复检，同样检查点保护。", "关联": "api._chat_core", "注释": []},
     "scripts/diag_13.py": {"作用": "#13 逐条错判诊断（情绪+分诊全列）。", "关联": "cognition/judge", "注释": []},
     "scripts/build_archive.py": {"作用": "本生成器：把全项目文件+META 注释打成《她-完整代码档案.md》。", "关联": "代码变更后重跑一次即同步；tests/test_archive_freshness.py 会强制检查", "注释": ["ORDER 是档案收录清单：新增文件必须登记", "main() 打印文件数/代码行数/体积"]},
-    "docs/方案-asdf四批改造-原内容与修改.md": {"作用": "asdf.md 四批改造方案文档（记忆库/插话/认知网络生长/策略融合）：原内容 → 修改后 → 修改点。", "关联": "用户口径：方案文档留在工作区，不送桌面", "注释": []},
+    "docs/方案-四批改造-原内容与修改.md": {"作用": "四批改造方案文档（记忆库/插话/认知网络生长/策略融合）：原内容 → 修改后 → 修改点。", "关联": "docs/ 下的方案与改造记录", "注释": []},
     # ============ v2 批次（R-1~S-3 十系统） ============
     "app/llm/pipeline.py": {"作用": "R-1 流水线钩子注册表：6 个钩子点（user_prompt_submit/pre_generate/post_generate/pre_tool_use/post_tool_use/stop）、register/trigger/trigger_async/reset；每个钩子执行写 hook 事件；pre_tool_use 返回非 None 即阻断；settings.pipeline_hooks_disabled 按名禁用。", "关联": "api.py 模块级注册内置钩子（recent_context_inject/todos_board_inject/goal_proposal_surface/alert_surface/cohesion/fidelity）", "注释": ["trigger_async：inspect.isawaitable 识别协程钩子", "hook 事件 ran=False/True 是「底层没生效感」的对账出口"]},
     "app/skills/permission.py": {"作用": "R-2 工具权限三闸：闸1 硬拒绝（危险函数名/rm -rf/format/dd if=>/dev/）→ 闸2 规则（.env/mind.db/persona 敏感路径 + 工作区外绝对路径越界）→ 闸3 默认拒绝需显式 allow；每判必写 audit_log + tool_permission 事件。", "关联": "skills/loader.dispatch_tool 执行前调用；api._execute_sync 另有 pre_tool_use 钩子层", "注释": ["越界判定：盘符绝对路径且不含 mind-service → 拒", "审计失败不阻断主判定（try/except 包住）"]},
@@ -306,8 +306,8 @@ META = {
     "app/skills/knowledge.py": {"作用": "知识库检索：捆绑文件（21 合一）knowledge_lookup。", "关联": "scripts/bundle_knowledge.py 生成捆绑包", "注释": []},
     "tests/test_v2_systems.py": {"作用": "v2 十系统验收（34 用例）：钩子注册/禁用/异步/阻断、权限三闸、内置工具、预算裁剪保人格、待办 3 轮提醒、任务状态机、子代理隔离、目标 2 次提案、cron 触发、目标空转。", "关联": "pipeline/permission/loader/todos/taskflow/subagents/extract/cron/goal_loop", "注释": ["注册表 save/restore 防串测", "cron 测试先拨回 fire_at 再 tick（不依赖真实等待）"]},
     "tests/test_emotion_separation.py": {"作用": "情绪分离验收：感知与自身互不覆盖/动力学限幅/5 轮悲伤不破 -0.3/低 budget 弱跟随/风格枚举。", "关联": "emotion/state", "注释": []},
-    "scripts/build_change_log.py": {"作用": "A–E 批次方案文档生成器（桌面）。", "关联": "用户规则：每次修改写方案", "注释": []},
-    "scripts/build_change_log_v2.py": {"作用": "v2 批次方案文档生成器（桌面）。", "关联": "用户规则：每次修改写方案", "注释": []},
+    "scripts/build_change_log.py": {"作用": "A–E 批次方案文档生成器（输出 docs/）。", "关联": "规则：每次修改写方案", "注释": []},
+    "scripts/build_change_log_v2.py": {"作用": "v2 批次方案文档生成器（输出 docs/）。", "关联": "规则：每次修改写方案", "注释": []},
     "app/persona/governance.py": {"作用": "人格锚点治理（代码层）：identity.md 的 sha256 指纹基线 + 启动变更检测；变化 → audit_log(persona_identity_changed) + life_log(persona_governance) + persona_change_alert（由 api alert_surface 钩子在下一轮对话浮现，她自然告知用户）。fingerprint 参数可注入（测试不改真实灵魂文件）。", "关联": "main.py 启动调用；api._hook_alert_surface 消费 alert；GOVERNANCE.md 是它的说明书", "注释": ["指纹只覆盖 identity.md（灵魂文件），不含 voice/model-tunings", "SETTING_FINGERPRINT/SETTING_ALERT 存 system_settings"]},
     "app/identity/persona_proposals.py": {"作用": "E 层人格经验提案：从对话经验里提炼人格微调建议 → personality_proposals 表 pending，用户确认后才生效（人格不悄悄改）。", "关联": "life loop persona_proposals 钩子；/v1/persona/proposals 端点", "注释": ["与 ash E 提案同一条治理原则：pending + 确认"]},
     "data/persona/default/GOVERNANCE.md": {"作用": "开发者专读治理文档（不进 LLM）：文件分界表 / 「模拟意志」产品叙事的机制真相（G 公式基于人格+记忆+状态，单轮对话不可直接改写）/ 三处矛盾的修正记录 / 治理规则。", "关联": "app/persona/governance.py 的说明书；loader 不加载此文件", "注释": []},
@@ -315,7 +315,7 @@ META = {
     "scripts/diag_live_checks.py": {"作用": "实地诊断（只读 mode=ro 连活库）：图生长/记忆/episodic/静默规划/主动系统/RPE/工作记忆/上下文读数一次跑完。", "关联": "排查「查1~查6」；不写库、不迁移", "注释": ["注意：life_log 表只存 tick 行，事件明细在 data/logs/life.log"]},
     "scripts/diag_life_log.py": {"作用": "实地诊断 part2：扫 data/logs/life.log（JSONL 事件流）统计事件计数并给出各事件最新样本。", "关联": "diag_live_checks.py 的补充（silent_planning/heartbeat/graph_growth/interjection 都在这）", "注释": []},
     "scripts/bundle_knowledge.py": {"作用": "知识库捆绑：144 → 21 文件。", "关联": "skills/knowledge", "注释": []},
-    "app/decisions/strategy.py": {"作用": "策略层（asdf 批4 融合版）：从她此刻的关系/情绪/疲劳状态连续推导 5 个表达倾向（openness/initiative/distance/tension/intensity，全 sigmoid 无 if-else），tension 用乘性项 attachment×(1−security) 表达「越在乎越不安」；TENDENCY_LEXICON 把数值翻成内心戏；STATE_AXES_LEGEND + RHYTHM_LEGEND 是给 LLM 的读法坐标（只说数值含义，不预设场景）。用户说什么都不参与本模块计算。", "关联": "engine._with_tendencies 挂进 decision；params 注入 prompt；discourse.choose_act 接住；fidelity.strategy_consistency_check 兜底", "注释": ["连续函数覆盖全部状态：用户输入不参与，只有状态变才变", "低/中/高三段翻译（0.35/0.65 分界）"]},
+    "app/decisions/strategy.py": {"作用": "策略层（批4 融合版）：从她此刻的关系/情绪/疲劳状态连续推导 5 个表达倾向（openness/initiative/distance/tension/intensity，全 sigmoid 无 if-else），tension 用乘性项 attachment×(1−security) 表达「越在乎越不安」；TENDENCY_LEXICON 把数值翻成内心戏；STATE_AXES_LEGEND + RHYTHM_LEGEND 是给 LLM 的读法坐标（只说数值含义，不预设场景）。用户说什么都不参与本模块计算。", "关联": "engine._with_tendencies 挂进 decision；params 注入 prompt；discourse.choose_act 接住；fidelity.strategy_consistency_check 兜底", "注释": ["连续函数覆盖全部状态：用户输入不参与，只有状态变才变", "低/中/高三段翻译（0.35/0.65 分界）"]},
     "tests/test_memory_turn.py": {"作用": "记忆库修复验收（8 用例）：每轮写 episodic（降级/重复不写、重要度分层）、recall 能想起对话（修复核心）。", "关联": "memory/store.remember_turn + memory/recall", "注释": []},
     "tests/test_interjection.py": {"作用": "对话中插话验收（10 用例）：4 条规则（频率/时机/内容源/形态）+ 消费才清空（孵化信号保留至发出、6h 过期）。", "关联": "proactive/engine._interjection_run", "注释": []},
     "tests/test_graph_growth.py": {"作用": "认知网络生长验收（11 用例）：对话驱动长节点/命中加激活/单提及不长/每 tick 限额/容量封顶/stats 生长可见/pred_error 按边独立。", "关联": "cognition/network.grow_tick + decisions/simulate._topic_edges", "注释": []},
@@ -394,7 +394,7 @@ ORDER = [
                  "scripts/build_change_log.py", "scripts/build_change_log_v2.py",
                  "scripts/bundle_knowledge.py", "scripts/diag_live_checks.py",
                  "scripts/diag_life_log.py"]),
-    ("十七、方案文档", ["docs/方案-asdf四批改造-原内容与修改.md"]),
+    ("十七、方案文档", ["docs/方案-四批改造-原内容与修改.md"]),
 ]
 
 

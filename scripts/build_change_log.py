@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""变更档案生成器：把每批修改的「原内容 → 修改后 → 修改点」写成桌面方案文档。
+"""变更档案生成器：把每批修改的「原内容 → 修改后 → 修改点」写成方案文档。
 
-规则（用户定）：每次修改代码，都必须写一份方案文档放桌面，
+规则：每次修改代码，都必须写一份方案文档（统一放 docs/），
 格式 = 原内容详细写出 + 修改后内容补充进去 + 明确指出修改点。
 
 用法：python scripts/build_change_log.py（工作目录 = mind-service）
-输出：C:/Users/gyzzz/Desktop/方案-ash架构移植A-E-原内容与修改.md
+输出：docs/方案-ash架构移植A-E-原内容与修改.md
 """
 import sys
 from pathlib import Path
@@ -13,7 +13,7 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = Path(r"C:\Users\gyzzz\Desktop\方案-ash架构移植A-E-原内容与修改.md")
+OUT = ROOT / "docs" / "方案-ash架构移植A-E-原内容与修改.md"
 
 # ============ 修改文件：原内容（修改前）→ 修改后 ============
 MODIFIED = [
@@ -690,6 +690,7 @@ def main():
         parts.append("")
         parts.append("---")
         parts.append("")
+    OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("\n".join(parts), encoding="utf-8")
     print(f"OK：{OUT}（{OUT.stat().st_size/1024:.0f} KB）")
 
