@@ -16,7 +16,7 @@ from app.logging_setup import get_logger, log_event
 
 log = get_logger("life.state")
 
-# R17 校验域（v4.1 参数总表 + asdf 批4 关系状态量）
+# R17 校验域（v4.1 参数总表 + 批 4 关系状态量）
 VALID_DOMAINS = {
     "budget": (0.0, 1.0),
     "p_self": (0.15, 0.98),
@@ -284,7 +284,7 @@ class GlobalCognitiveState:
             "budget": 0.7, "p_self": 0.85, "velocity": 0.0,
             "valence": 0.0, "arousal": 0.5, "dominant": "平静",
             "fear": 0.0, "joy": 0.0,
-            # 关系状态量（asdf 批4）：快照默认值，保证消费方总能读到
+            # 关系状态量（批 4）：快照默认值，保证消费方总能读到
             "attachment": 0.5, "security": 0.6,
             "vulnerability": 0.3, "defense_activation": 0.0,
             "working_memory": [],
@@ -318,7 +318,7 @@ class GlobalCognitiveState:
                 e["valence"], e["arousal"], e["dominant"])
             self._current["fear"] = e["fear"]
             self._current["joy"] = e["joy"]
-            # 关系状态量（asdf 批4）：进快照 → 策略层/G 公式都能读
+            # 关系状态量（批 4）：进快照 → 策略层/G 公式都能读
             self._current["attachment"] = e["attachment"]
             self._current["security"] = e["security"]
             self._current["vulnerability"] = e["vulnerability"]

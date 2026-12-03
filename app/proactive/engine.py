@@ -161,7 +161,7 @@ class HeartbeatEngine:
         set_setting("incubation_pending", "", self.db)
         set_setting("unread_notify", "", self.db)
 
-    # ---------- 对话中插话分支（asdf.md 二） ----------
+    # ---------- 对话中插话分支（批 2） ----------
 
     async def _interjection_run(self, now, compose, summary) -> dict:
         """用户在对话中时走的独立分支（不走触发器评估）。

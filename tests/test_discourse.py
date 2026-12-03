@@ -62,7 +62,7 @@ class TestFlow(DiscourseTestCase):
 
 class TestCohesion(DiscourseTestCase):
     def test_default_is_detect_only(self):
-        """asdf 裁定：默认只检测不修改（废除强行插词/标点替换）。"""
+        """改造决议：默认只检测不修改（废除强行插词/标点替换）。"""
         text = "我认可你的想法。这样做风险很大。"
         fixed, issues = cohesion_check(text, [], "搬家")
         self.assertTrue(issues)                       # 检测到零衔接

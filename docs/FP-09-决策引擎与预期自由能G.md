@@ -34,7 +34,7 @@ def decide(self, user_text, session_id="local"):
         return self._with_tendencies(self._decide_once(user_text, session_id))
 ```
 
-`_with_tendencies`（asdf 批4）：把策略层的 5 个连续表达倾向 + 内心戏挂进 decision（`derive_expression_tendencies(snap)` / `tendency_to_inner_voice(tend)`），供 choose_act/params/fidelity 共用——**由状态连续推导，不看用户说什么**。
+`_with_tendencies`（批 4）：把策略层的 5 个连续表达倾向 + 内心戏挂进 decision（`derive_expression_tendencies(snap)` / `tendency_to_inner_voice(tend)`），供 choose_act/params/fidelity 共用——**由状态连续推导，不看用户说什么**。
 
 #### 2.1.2 _decide_once：L0–L3 每轮必执行
 

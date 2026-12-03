@@ -169,9 +169,9 @@ async def _hook_fidelity(ctx: dict) -> None:
     tendencies = (ctx.get("decision") or {}).get("expression_tendencies")
     tone_issues = emotion_consistency_check(ctx["reply"], ctx["snap"])
     tone_issues += strategy_consistency_check(ctx["reply"], tendencies)
-    # 节奏硬约束（asdf 隐患4）：该拉扯时没拉扯 → 未达标，强制重生成一次
+    # 节奏硬约束（批 4 隐患 4）：该拉扯时没拉扯 → 未达标，强制重生成一次
     rhythm_issues = rhythm_consistency_check(ctx["reply"], tendencies)
-    # 话语流零衔接（asdf 五）：默认只记录；开关打开才推入裁判/重生成
+    # 话语流零衔接（改造决议五）：默认只记录；开关打开才推入裁判/重生成
     cohesion_issues = ctx["decision"].get("cohesion_issues") or []
     if settings.cohesion_regen_enabled and cohesion_issues:
         tone_issues += [f"话语流：{i}" for i in cohesion_issues]

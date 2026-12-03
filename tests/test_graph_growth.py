@@ -1,4 +1,4 @@
-"""认知网络生长验收（asdf.md 三）：grow_tick 从衰减器改为生长+衰减器。
+"""认知网络生长验收（批 3）：grow_tick 从衰减器改为生长+衰减器。
 
 运行：python -m pytest tests/test_graph_growth.py -q
 """

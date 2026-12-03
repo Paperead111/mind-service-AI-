@@ -201,7 +201,7 @@ class EmotionSystem:
         target = min(1.0, intensity / 100)
         blended = s[emotion] + (target - s[emotion]) * 0.6 * g
         new_val = round(self._limit_delta(s[emotion], blended, MAX_DIM_DELTA), 3)
-        # 关系状态量（asdf 批4）：跟自身情绪同频，复用同一个门控 g——
+        # 关系状态量（批 4）：跟自身情绪同频，复用同一个门控 g——
         # 只有她真的被触动了，关系状态才动（用户输入不直接改写）
         rel = self._evolve_relational(s, perceived_v, intensity, g, raw_v=valence)
         conn.execute(
@@ -218,7 +218,7 @@ class EmotionSystem:
 
     def _evolve_relational(self, s: dict, perceived_v: float, intensity: float,
                            g: float, raw_v: float | None = None) -> dict:
-        """关系状态演化（asdf 批4 + 隐患修复）：
+        """关系状态演化（批 4 + 隐患修复）：
         - attachment 变化极慢，且**看方向**：正面才加深、负面微降（对偶）
           ——修复"对方越激烈攻击、她依恋越深"的反向激励
         - 方向取**当前轮原始 valence**（不是感知层的 0.3 惯性混合值）：
@@ -245,7 +245,7 @@ class EmotionSystem:
                 "defense_activation": round(defense, 4)}
 
     def relational_regression(self) -> dict:
-        """每 tick 关系状态向中性回归（asdf 批4）：
+        """每 tick 关系状态向中性回归（批 4）：
         attachment 不衰减（依恋一旦形成不会消失），其余三项回归/消解。"""
         conn = self.db.conn()
         s = self.state()

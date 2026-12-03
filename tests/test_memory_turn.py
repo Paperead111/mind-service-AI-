@@ -1,6 +1,6 @@
 """记忆库修复验收：普通对话写入 episodic（recall 才能查到"想起"）。
 
-背景（asdf.md 一）：conversations 每轮都写，但 recall() 只查
+背景（批 1）：conversations 每轮都写，但 recall() 只查
 episodic/semantic，普通对话两个入口都不写 → 检索永远空、主动来源证明必失败。
 
 运行：python -m pytest tests/test_memory_turn.py -q

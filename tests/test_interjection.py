@@ -1,4 +1,4 @@
-"""对话中插话验收（asdf.md 二）：插话分支 4 规则 + 消费才清空。
+"""对话中插话验收（批 2）：插话分支 4 规则 + 消费才清空。
 
 运行：python -m pytest tests/test_interjection.py -q
 """

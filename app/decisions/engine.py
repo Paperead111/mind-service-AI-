@@ -58,7 +58,7 @@ class DecisionEngine:
             return self._with_tendencies(self._decide_once(user_text, session_id))
 
     def _with_tendencies(self, decision: dict) -> dict:
-        """策略层（asdf 批4）：状态 → 5 个连续表达倾向 + 内心戏，挂进 decision。
+        """策略层（批 4）：状态 → 5 个连续表达倾向 + 内心戏，挂进 decision。
 
         由状态连续推导（不看用户说什么），下游 choose_act / params / fidelity 共用。
         """

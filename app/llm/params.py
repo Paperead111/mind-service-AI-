@@ -34,7 +34,7 @@ def build_generation_params(state: dict, decision: dict | None = None,
     b = max(0.0, min(1.0, float(state.get("budget", 0.7))))
     emo = emotion or {}
     dec = decision or {}
-    # 策略层（asdf 批4）：状态 → 5 个连续表达倾向 + 内心戏（决策算过就直接用）
+    # 策略层（批 4）：状态 → 5 个连续表达倾向 + 内心戏（决策算过就直接用）
     from app.config import settings as _settings
     tend = dec.get("expression_tendencies") if _settings.strategy_enabled else None
     inner_voice = dec.get("inner_voice") if _settings.strategy_enabled else None
@@ -86,7 +86,7 @@ def build_generation_params(state: dict, decision: dict | None = None,
             "dominant": state.get("dominant") or "平静",
         },
         "emotion_expression_style": emo.get("expression_style") or "neutral_support",
-        # 关系状态量 + 策略倾向（asdf 批4）：状态坐标 → 表达倾向 → 内心戏
+        # 关系状态量 + 策略倾向（批 4）：状态坐标 → 表达倾向 → 内心戏
         "relational_state": {
             "attachment": round(float(state.get("attachment", 0.5)), 3),
             "security": round(float(state.get("security", 0.6)), 3),
@@ -104,7 +104,7 @@ def build_generation_params(state: dict, decision: dict | None = None,
 def params_to_prompt_block(params: dict) -> str:
     """参数包 → 提示词块（结构标签 + 数值；不含任何固定例句）。
 
-    asdf 批4：额外注入状态量语义坐标 + 表达倾向 + 内心戏 + 节奏字典，
+    批 4：额外注入状态量语义坐标 + 表达倾向 + 内心戏 + 节奏字典，
     让 LLM 自己从状态坐标合成说话方式（不写"用户说什么→怎么回"的规则）。
     """
     import json

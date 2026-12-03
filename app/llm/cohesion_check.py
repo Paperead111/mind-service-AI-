@@ -46,13 +46,13 @@ def cohesion_check(reply: str, trail: list[dict] | None = None,
                    rewrite: bool | None = None) -> tuple[str, list[str]]:
     """话语流后置校验：返回 (文本, 问题列表)。零 LLM。
 
-    **默认只检测、不修改**（asdf 裁定：废除"强行插词/标点替换"的工程硬拼，
+    **默认只检测、不修改**（改造决议：废除"强行插词/标点替换"的工程硬拼，
     改为后置质量检测；不合格交给重生成或后续版本处理）——
     可用 settings.cohesion_rewrite_enabled / 参数 rewrite=True 临时恢复改写行为。
 
     检测模式唯一保留的改动是"孤立引号剥除"（渲染级安全，不是措辞缝合）。
 
-    tendencies（asdf 批4）：情绪浓度高时不算"零衔接"——
+    tendencies（批 4）：情绪浓度高时不算"零衔接"——
     情绪性断裂是她此刻应有的节奏，不该被规则抚平。
     """
     trail = trail or []

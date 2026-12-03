@@ -473,7 +473,7 @@ class Database:
             conn.execute(
                 "ALTER TABLE emotion_state ADD COLUMN user_perceived_arousal"
                 " REAL NOT NULL DEFAULT 0.4")
-        # 关系状态量（asdf 批4 策略融合）：情绪动力学的一部分，挂在 emotion_state 上
+        # 关系状态量（批 4 策略融合）：情绪动力学的一部分，挂在 emotion_state 上
         for col, default in (("attachment", 0.5), ("security", 0.6),
                              ("vulnerability", 0.3), ("defense_activation", 0.0)):
             if col not in cols:

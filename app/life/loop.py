@@ -121,7 +121,7 @@ class LifeLoop:
             # p_self 锚点回归（R13′ 基础；silent_ticks>10 → 回归增益 ×2，R16）
             gain = 2.0 if self._silent_ticks > SILENT_GAIN_TICKS else 1.0
             step_regression(self.db, gain_multiplier=gain)
-            # 关系状态回归（asdf 批4）：security/vulnerability 向中性回归、defense 消解
+            # 关系状态回归（批 4）：security/vulnerability 向中性回归、defense 消解
             EmotionSystem(self.db).relational_regression()
             # life_log + 能力计数 + 心跳戳（同事务；明细 = 全量子系统真实数据）
             from app.life.state import full_snapshot

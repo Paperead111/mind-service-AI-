@@ -11,7 +11,7 @@ DEFAULTS = {
     "heartbeat_interval_seconds": "1800",
     "last_user_message_at": "",
     "conversation_grace_seconds": "600",  # 用户 10 分钟内说过话 → 心跳跳过
-    # 对话中插话（asdf.md 二）：4 条规则的可调参数
+    # 对话中插话（批 2）：4 条规则的可调参数
     "last_interjection_at": "",
     "incubation_pending": "",                # 待消费的孵化信号（消费才清空）
     "interjection_min_gap_minutes": "20",    # 距上次插话 ≥N 分钟

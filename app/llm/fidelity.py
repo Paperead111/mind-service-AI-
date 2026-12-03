@@ -86,7 +86,7 @@ RHYTHM_MARKERS = ("……", "…", "...", "——")
 
 
 def rhythm_consistency_check(reply: str, tendencies: dict | None) -> list[str]:
-    """节奏正向校验（asdf 隐患4）：最拉扯时该有省略号/半截话，没有就算未达标。
+    """节奏正向校验（批 4 隐患 4）：最拉扯时该有省略号/半截话，没有就算未达标。
 
     - tension ≥0.7 且 intensity ≥0.7（最拉扯）→ 回复里至少 1 个省略号/破折号，
       或以逗号/顿号结尾（半截话）
@@ -106,7 +106,7 @@ def rhythm_consistency_check(reply: str, tendencies: dict | None) -> list[str]:
 
 
 def strategy_consistency_check(reply: str, tendencies: dict | None) -> list[str]:
-    """策略一致性（asdf 批4）：状态说防御/拉扯，输出却在撒娇卖乖 → 不一致。
+    """策略一致性（批 4）：状态说防御/拉扯，输出却在撒娇卖乖 → 不一致。
 
     - tension ≥0.7（拉扯）或 openness ≤0.25（防备）时，软语气标记 ≥1 个即报警
     - 这是"策略说防御、输出在撒娇"的兜底检查（零 LLM）
