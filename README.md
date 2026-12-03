@@ -217,21 +217,6 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 SQLite 会在 `data/mind.db` 自动初始化，含初始认知边种子。
 
-### 配置 `.env`
-
-```ini
-# 必填
-DEEPSEEK_API_KEY=sk-xxxx
-
-# 可选（默认值）
-DEEPSEEK_MODEL=deepseek-chat
-LLM_TEMPERATURE=0.7
-APP_HOST=0.0.0.0
-APP_PORT=8000
-LIFE_TICK_SECONDS=60        # 生命循环间隔
-LIFE_LOOP_ENABLED=true      # 关闭后仅做对话（测试用）
-```
-
 ### 跑测试
 
 ```bash
@@ -285,12 +270,10 @@ python -m pytest tests/ -q -m "not archival"
 
 ---
 
-## License / Contact
+## License
 
 <p align="center">
   <b>本项目采用 MIT License</b> —— 可自由使用、复制、修改、合并、发布、分发、再许可和/或销售，前提是保留版权声明与许可声明。
   <br><br>
-  📬 <b>Email：</b><a href="mailto:cmlgbdsbc3z5t6@163.com">cmlgbdsbc3z5t6@163.com</a>
-  <br>
-  <sub>如果你对「自主意识模拟 / 自主化 / 情绪化 AI / 长期记忆 Agent」感兴趣，欢迎来信交流。本项目真诚需要帮助与协作。</sub>
+  <sub>如果你对「自主意识模拟 / 自主化 / 情绪化 AI / 长期记忆 Agent」感兴趣，欢迎提交 Issue 或 PR 交流。本项目真诚需要帮助与协作。</sub>
 </p>

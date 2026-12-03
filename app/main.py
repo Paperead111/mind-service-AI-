@@ -2,7 +2,6 @@
 
 原则：这里只接线，不掺业务。业务全部在各自模块里（decisions/、memory/、…）。
 """
-import sys
 from contextlib import asynccontextmanager
 
 # 日志地基必须先于任何 app 模块加载（否则导入期的 PRAGMA/种子日志被吞）
@@ -39,14 +38,8 @@ async def lifespan(app: FastAPI):
         if probe["detail"] == "no_key":
             log.warning("未配置 DEEPSEEK_API_KEY：以无 LLM 模式运行（对话会明确失败，不伪装说话）")
         elif probe["detail"] == "auth":
-            log.critical("Key 连通性探测：HTTP %s —— API Key 无效，拒绝进入主循环",
+            log.critical("Key 连通性探测：HTTP %s —— API Key 无效，拒绝进入主循环（服务不降级，直接退出）",
                          probe["status"])
-            print(
-                "\033[31m[start] DEEPSEEK_API_KEY 无效（HTTP %s）。"
-                "请检查 mind-service/.env 后重试。服务不进入降级，直接退出。\033[0m"
-                % probe["status"],
-                file=sys.stderr,
-            )
             raise SystemExit(2)
         elif probe["detail"].startswith("network"):
             log.warning("Key 连通性探测不可达（%s）：无法验证 Key，继续启动，"

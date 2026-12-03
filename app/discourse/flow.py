@@ -111,7 +111,6 @@ class DiscourseFlow:
         action = decision.get("action")
         if len((user_text or "").strip()) <= SHORT_INPUT_MAX:
             return self._short_act(action)
-        # asdf 批4：话语行为响应策略层连续倾向（不是新增策略，是接住状态）
         tend = decision.get("expression_tendencies") or {}
         if tend.get("tension", 0.5) > 0.7 and action == "REPLY":
             return "CHALLENGE"        # 张力高 → 回复也带刺
