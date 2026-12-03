@@ -9,12 +9,12 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/stars/Paperead111/mind-service" alt="stars">
-  <img src="https://img.shields.io/github/license/Paperead111/mind-service" alt="license">
-  <img src="https://img.shields.io/github/last-commit/Paperead111/mind-service" alt="last commit">
-  <img src="https://img.shields.io/github/repo-size/Paperead111/mind-service" alt="repo size">
+  <img src="https://img.shields.io/github/stars/Paperead111/mind-service-AI-" alt="stars">
+  <img src="https://img.shields.io/github/license/Paperead111/mind-service-AI-" alt="license">
+  <img src="https://img.shields.io/github/last-commit/Paperead111/mind-service-AI-" alt="last commit">
+  <img src="https://img.shields.io/github/repo-size/Paperead111/mind-service-AI-" alt="repo size">
   <img src="https://img.shields.io/badge/Python-3.12%2B-green" alt="python">
-  <img src="https://visitor-badge.laobi.icu/badge?page_id=Paperead111.mind-service" alt="visitors">
+  <img src="https://visitor-badge.laobi.icu/badge?page_id=Paperead111.mind-service-AI-" alt="visitors">
 </p>
 
 <p align="center">
@@ -198,8 +198,8 @@ start.bat
 :: 方式二：手动
 pip install -r requirements.txt
 copy .env.example .env
-:: 编辑 .env，填入 DEEPSEEK_API_KEY
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+:: 编辑 .env，填入 DEEPSEEK_API_KEY（端口/监听地址也在 .env 里改）
+python -m app.main
 ```
 
 **macOS / Linux：**
@@ -207,19 +207,23 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```bash
 pip install -r requirements.txt
 cp .env.example .env
-# 编辑 .env，填入 DEEPSEEK_API_KEY
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+# 编辑 .env，填入 DEEPSEEK_API_KEY（端口/监听地址也在 .env 里改）
+python -m app.main
 ```
 
 ### 打开界面
 
-浏览器访问 `http://127.0.0.1:8000`。首次启动会做 Key 连通性探测，无效则记致命错误并退出（**不进入降级**，避免"活着但永远不说话"）。
+浏览器访问 `http://127.0.0.1:8000`（默认值，见 `.env` 的 `SERVICE_HOST` / `SERVICE_PORT`）。首次启动会做 Key 连通性探测，无效则记致命错误并退出（**不进入降级**，避免"活着但永远不说话"）。
 
 SQLite 会在 `data/mind.db` 自动初始化，含初始认知边种子。
+
+> ⚠️ **本服务没有鉴权**：默认只监听 `127.0.0.1`。不要把 `SERVICE_HOST` 改成 `0.0.0.0`、也不要做端口映射到公网——同网段任何人都能调用她的工具链（可读写文件、执行技能脚本）。
 
 ### 跑测试
 
 ```bash
+pip install -r requirements-dev.txt
+
 python -m pytest tests/ -q
 
 # 迭代开发时可跳过档案门禁：

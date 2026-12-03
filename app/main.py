@@ -131,3 +131,9 @@ async def health():
         "model_id": settings.model_id,
         "deepseek_key_configured": bool(settings.deepseek_api_key),
     }
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host=settings.service_host, port=settings.service_port)

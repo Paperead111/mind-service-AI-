@@ -16,11 +16,11 @@ OUT = ROOT / "她-完整代码档案.md"
 META = {
     # ============ 根目录 ============
     "start.bat": {
-        "作用": "启动脚本：切 UTF-8 → 依赖自检（缺则阿里云镜像 --user 安装）→ 启动 uvicorn(:8000) → 失败暂停显示报错。R0 Key 熔断报红退出时，红色提示与退出码最终落在这里。",
+        "作用": "启动脚本：切 UTF-8 → 依赖自检（缺则阿里云镜像 --user 安装）→ 启动 python -m app.main（监听地址/端口读 .env，默认 127.0.0.1:8000）→ 失败暂停显示报错。R0 Key 熔断报红退出时，退出码最终落在这里。",
         "关联": "→ app/main.py；依赖清单 requirements.txt；.env 密钥",
         "注释": ["chcp 65001 防中文乱码", "errorlevel 1 → goto :err 暂停，窗口不闪退", "纯 ASCII：cmd 对中文解析脆弱（B-5）"]},
     "requirements.txt": {
-        "作用": "依赖清单：fastapi/uvicorn/httpx/pydantic-settings/pyyaml。无 ORM、无前端框架、无 APScheduler（后台循环全用 asyncio 自实现）。",
+        "作用": "运行时依赖清单：fastapi/uvicorn/websockets/httpx/pydantic-settings/pyyaml。无 ORM、无前端框架、无 APScheduler（后台循环全用 asyncio 自实现）。测试依赖另见 requirements-dev.txt（pytest）。",
         "关联": "start.bat 按此安装", "注释": []},
     "README.md": {
         "作用": "项目说明：定位、启动方式、目录结构。",
