@@ -1,9 +1,8 @@
-# 方案 · asdf.md 四批改造（原内容与修改对照）
+# 方案 · 四批改造（原内容与修改对照）
 
-> 项目：mind-service（她）｜来源：桌面 `asdf.md`（技术方案讨论整合版）
+> 项目：mind-service（她）｜来源：技术方案讨论整合版
 > 顺序：① 记忆库 ② 插话 ③ 认知网络生长 ④ 策略融合
 > 交付：全量回归 **353 全绿**（新增 45 用例）｜归档 126 文件 / 19424 行
-> 说明（用户口径）：方案文档不再送桌面，本文件留在工作区 `docs/`。
 
 ---
 
@@ -49,7 +48,7 @@ store.remember_turn(req.message, reply, topic=new_topic,
                     is_degraded=is_degraded)
 ```
 
-**修改点**：写入侧补齐（方案 B，doc 推荐）；conversations 不参与检索；顺带修了 `recall._tokens`
+**修改点**：写入侧补齐（方案 B，设计文档推荐）；conversations 不参与检索；顺带修了 `recall._tokens`
 里混入 ASCII 引号导致的隐式字符串拼接（SyntaxWarning）。
 
 ---
@@ -189,7 +188,7 @@ intensity = _sigmoid(1.2*(arousal-0.5) + 1.0*abs(valence-0.5)*2 + 0.8*vulnerabil
 
 ## 刻意不做的事
 
-- 记忆库不把 conversations 纳入检索（doc 方案 A）：流水表长期会拖慢检索，选方案 B。
+- 记忆库不把 conversations 纳入检索（设计文档方案 A）：流水表长期会拖慢检索，选方案 B。
 - 插话不去掉 grace：会从"不打扰"变成"每轮都插"。
 - 关系状态量不新建表：emotion_state 已是"她自己的内在状态"，加列后自动进快照/full_snapshot/降级冻结。
 - `expression_style`（5 枚举）保留不删：兼容层，新倾向并行提供，避免打断既有测试与下游。
@@ -433,10 +432,10 @@ RPE=R−V → 强化路径 / 危险路径记账 + `rpe` 事件。`_chat_core` �
 
 # params.py：进 prompt（真正被看到的地方）
 [后台念头] 这些是你在没对话时自己转过的念头，话题自然相关时可以提一句，不相关就别硬提：
-- 你静默时琢磨的：搬家（observe_edge）
+- 你静默时琢磨的：<念头主题>（observe_edge）
 [你手上正拿着的事（工作记忆 4 槽）]
-- 话题：搬家
-- 目标：写完方案
+- 话题：<当前话题>
+- 目标：<进行中的目标>
 ```
 
 `life/state.py`：`update_from_db()` 读 4 槽进快照（`working_memory`）、初始默认值补 key、
@@ -465,7 +464,3 @@ RPE=R−V → 强化路径 / 危险路径记账 + `rpe` 事件。`_chat_core` �
 
 `tests/test_live_fixes.py` 扩到 28 用例（+13：params 注入 3 / 孵化阈值 2 / RPE 定性 3 /
 问句兜底 5）。全量回归 **410 全绿**；档案 133 文件 / 21543 行。
-
-
-
-
